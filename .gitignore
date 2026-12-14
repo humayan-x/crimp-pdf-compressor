@@ -1,0 +1,26 @@
+# Rust build output
+/target/
+/crimp-core/target/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+
+# Logs and temporary files
+*.log
+*.tmp
+*.swp
+*.swo
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# Local WordPress configuration and uploads
+/wp-config.php
+/wp-content/uploads/
+
+# Local planning documents
+/crimp_prd.md
+/agent_docs/

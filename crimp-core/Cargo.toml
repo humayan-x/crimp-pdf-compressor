@@ -1,0 +1,25 @@
+[package]
+name = "crimp-core"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-2.0-or-later"
+description = "Client-side PDF compression engine for the Crimp WordPress plugin"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+fast_image_resize = "6.2.0"
+jpeg-encoder = "0.7.1"
+lopdf = { version = "0.48.0", default-features = false, features = ["wasm_js"] }
+miniz_oxide = "0.9.1"
+wasm-bindgen = "0.2.130"
+zune-core = "0.5.4"
+zune-jpeg = "0.5.15"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
