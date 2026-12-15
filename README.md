@@ -1,4 +1,4 @@
-# Crimp - PDF Compression
+# Crimp PDF
 
 Crimp is a WordPress PDF compressor. Its Rust engine runs inside the admin browser using WebAssembly. PDFs are processed in a Web Worker with no cloud uploads, no API keys, no server CPU load, and no tracking.
 

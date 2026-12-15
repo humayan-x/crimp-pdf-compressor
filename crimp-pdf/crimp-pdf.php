@@ -1,6 +1,6 @@
 <?php
 /**
- * Plugin Name: Crimp - PDF Compression
+ * Plugin Name: Crimp PDF
  * Plugin URI: https://github.com/humayan-x/crimp-pdf-compressor
  * Description: Compress PDF files in your browser with Rust and WebAssembly. No cloud uploads, no API keys, and no server load.
  * Version: 1.0.0

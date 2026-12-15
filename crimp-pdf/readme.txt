@@ -1,4 +1,4 @@
-=== Crimp - PDF Compression ===
+=== Crimp PDF ===
 Contributors: humayanx
 Tags: pdf, pdf compression, media library, webassembly, optimize
 Requires at least: 6.8
