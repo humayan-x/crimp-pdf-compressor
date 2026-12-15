@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Crimp - PDF Compression
  * Plugin URI: https://github.com/humayan-x/crimp-pdf-compressor
- * Description: Compress PDF files locally in your browser using Rust and WebAssembly. Zero cloud uploads, zero API keys, and zero server load.
+ * Description: Compress PDF files in your browser with Rust and WebAssembly. No cloud uploads, no API keys, and no server load.
  * Version: 1.0.0
  * Author: Humayan Al Rosid
  * Author URI: https://humayanx.exammint.in/

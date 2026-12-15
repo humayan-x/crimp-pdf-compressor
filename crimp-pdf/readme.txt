@@ -8,57 +8,59 @@ Stable tag: 1.0.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Client-side PDF compressor for the WordPress Media Library powered by Rust and WebAssembly. Zero cloud uploads, zero API keys, and zero server load.
+Compress PDF files in your browser with Rust and WebAssembly. No cloud uploads, no API keys, and no server load.
 
 == Description ==
 
-Crimp is a free, unlimited, client-side PDF compressor for the WordPress Media Library powered by a lightweight Rust-to-WebAssembly engine. All compression runs locally inside the administrator's browser via a lazy-loaded Web Worker, meaning zero cloud uploads, zero API keys, zero monthly credit limits, zero server CPU or PHP memory usage, and zero telemetry.
+Crimp is a free PDF compressor for the WordPress Media Library. It runs inside your browser using a small Rust and WebAssembly engine.
+
+Compression happens in a browser Web Worker. Your PDFs are never sent to an external server. There are no API keys, no monthly limits, no extra PHP memory use, and no tracking.
 
 = Key Features =
 
-* **100% Local Browser Processing**: PDFs are compressed directly in your browser using WebAssembly and never leave your server for external processing.
-* **Zero Server Load or Timeouts**: Works reliably on shared hosting without Ghostscript, Imagick, or PHP memory limit errors.
-* **Auto-Compress on Upload**: Automatically optimizes PDFs before upload in both the Classic Media Library and the Block Editor, and records savings right away.
-* **Selective Bulk & Single-File Optimization**: Select specific PDFs or all PDFs on a page from **Media -> Crimp PDF**, or optimize individual files from **Media -> Library** and the attachment details modal.
-* **Safe & Reversible**: Keeps an original `.orig.pdf` backup beside optimized files (enabled by default) with one-click **Restore**.
-* **Protects Signed & Encrypted PDFs**: Automatically detects and skips encrypted or digitally signed PDFs so signatures and permissions remain intact.
-* **Lossless Text & Vector Preservation**: Never rasterizes pages. Text, fonts, vector paths, links, and bookmarks stay sharp and searchable.
-* **Three Compression Presets**: Choose Light (2200px / Q82), Balanced (1600px / Q72), or Strong (1200px / Q60), plus optional metadata and thumbnail stripping.
+* **Runs in Your Browser**: PDFs are compressed in your browser with WebAssembly. Nothing is sent to an external API.
+* **No Server Load**: Works on shared hosting. You do not need Ghostscript, Imagick, or extra PHP memory.
+* **Auto-Compress on Upload**: Compresses new PDFs before upload in both the Classic Media Library and the Block Editor. Saves compression stats right away.
+* **Bulk and Single-File Tools**: Compress selected PDFs or all PDFs on a page under **Media -> Crimp PDF**. You can also compress single files from **Media -> Library** or the attachment modal.
+* **Safe Backup and Restore**: Saves a `.orig.pdf` backup file by default. Click **Restore** anytime to bring back the original PDF.
+* **Protects Signed and Encrypted PDFs**: Checks each PDF first. Encrypted or digitally signed files are skipped untouched.
+* **Keeps Text and Vectors Sharp**: Never turns pages into flat images. Text, fonts, vector graphics, links, and bookmarks stay intact.
+* **Three Compression Presets**: Pick Light (2200px / Q82), Balanced (1600px / Q72), or Strong (1200px / Q60). You can also strip metadata and page thumbnails.
 
 == Installation ==
 
-1. Upload the `crimp-pdf` folder to `/wp-content/plugins/`, or upload `crimp-pdf.zip` via **Plugins -> Add New -> Upload Plugin**.
+1. Upload the `crimp-pdf` folder to `/wp-content/plugins/`, or upload `crimp-pdf.zip` under **Plugins -> Add New -> Upload Plugin**.
 2. Activate Crimp from the **Plugins** screen.
-3. Configure presets and options under **Media -> Crimp PDF**.
+3. Open **Media -> Crimp PDF** to pick a preset and manage your PDFs.
 
 == Frequently Asked Questions ==
 
 = Do my PDFs get uploaded to an external server? =
-No. All PDF parsing, image resampling, and stream compression run locally in your browser using WebAssembly.
+No. All PDF parsing, image resizing, and stream compression happen in your browser using WebAssembly.
 
-= Does it require Ghostscript or server-side PHP extensions? =
-No. Compression runs client-side in a Web Worker, so it works on any standard WordPress host without extra server binaries.
+= Does it need Ghostscript or extra PHP extensions? =
+No. Compression runs in a browser Web Worker, so it works on standard WordPress hosting.
 
 = What happens to encrypted or digitally signed PDFs? =
-Crimp inspects each PDF first and automatically skips encrypted or signed files untouched.
+Crimp checks each PDF before changing it. Encrypted or signed PDFs are skipped untouched.
 
 = Can I restore an original PDF after compressing it? =
-Yes. When "Keep original backup" is enabled (on by default), click **Restore** next to any optimized PDF in **Media -> Crimp PDF** or **Media -> Library** to restore the original file.
+Yes. Keep "Keep original backup" turned on (it is on by default). Then click **Restore** next to any compressed PDF in **Media -> Crimp PDF** or **Media -> Library**.
 
 == Source Code & Build Instructions ==
 
-The complete human-readable Rust source code for the WebAssembly engine (`crimp-core/`) is publicly available at [https://github.com/humayan-x/crimp-pdf-compressor](https://github.com/humayan-x/crimp-pdf-compressor).
+The full Rust source code for the WebAssembly engine (`crimp-core/`) is public on GitHub: [https://github.com/humayan-x/crimp-pdf-compressor](https://github.com/humayan-x/crimp-pdf-compressor).
 
 = What `wasm/crimp_core_bg.wasm` Does =
 
-`crimp_core_bg.wasm` is the compiled Rust-to-WebAssembly PDF compression engine, loaded exclusively inside the browser Web Worker (`assets/crimp-worker.js`). Given raw PDF bytes in memory, it:
+`crimp_core_bg.wasm` is the compiled Rust PDF engine. It runs only inside the browser Web Worker (`assets/crimp-worker.js`). When given PDF bytes in memory, it does these steps:
 
-1. Inspects the PDF for encryption or digital signatures and skips protected files untouched.
-2. Parses the PDF structure (`lopdf`), deduplicates identical image XObjects, and optionally strips `Metadata`, `PieceInfo`, and page `Thumb` entries while leaving text, fonts, vectors, links, and bookmarks intact.
-3. Decodes, downsamples, and recompresses oversized embedded images (`zune-jpeg`, `fast_image_resize`, `jpeg-encoder`, `miniz_oxide`) using the selected preset (`Light`, `Balanced`, or `Strong`), losslessly re-deflates eligible `FlateDecode` streams, and prunes unreferenced objects.
-4. Re-serializes and validates the PDF bytes in memory and returns them to the browser only if the output saves more than 5% of the original size.
+1. Checks for encryption or digital signatures. Protected PDFs are skipped untouched.
+2. Reads the PDF structure (`lopdf`) and removes duplicate image objects. If enabled, it strips `Metadata`, `PieceInfo`, and page `Thumb` entries. Text, fonts, vectors, links, and bookmarks stay intact.
+3. Decodes, resizes, and recompresses large embedded images (`zune-jpeg`, `fast_image_resize`, `jpeg-encoder`, `miniz_oxide`) using your chosen preset (`Light`, `Balanced`, or `Strong`). It also recompresses eligible `FlateDecode` streams and removes unused objects.
+4. Builds and checks the new PDF bytes in memory. It returns the new file only if it saves more than 5% of the original size.
 
-It runs completely sandboxed in browser memory and makes zero network requests, zero external API calls, and zero telemetry transmissions.
+It runs in browser memory only. It makes no network requests, no API calls, and no tracking calls.
 
 = Build Instructions =
 
@@ -69,18 +71,18 @@ From the repository root, run:
 1. `cargo check --locked --manifest-path crimp-core/Cargo.toml`
 2. `cargo build --locked --manifest-path crimp-core/Cargo.toml --target wasm32-unknown-unknown --release`
 3. `wasm-bindgen crimp-core/target/wasm32-unknown-unknown/release/crimp_core.wasm --target web --out-dir crimp-pdf/wasm --out-name crimp_core`
-4. Optionally optimize: `wasm-opt -Oz crimp-pdf/wasm/crimp_core_bg.wasm -o crimp-pdf/wasm/crimp_core_bg.optimized.wasm`, then replace `crimp_core_bg.wasm` with the optimized file.
+4. Optional: `wasm-opt -Oz crimp-pdf/wasm/crimp_core_bg.wasm -o crimp-pdf/wasm/crimp_core_bg.optimized.wasm`, then replace `crimp_core_bg.wasm` with the optimized file.
 
-The same commands are provided by `./crimp-core/build.sh`. Dependency versions are locked in `crimp-core/Cargo.lock`.
+You can also run `./crimp-core/build.sh`. Dependency versions are locked in `crimp-core/Cargo.lock`.
 
 == Changelog ==
 
 = 1.0.0 =
-* Improved real-world PDF image compression (`/ICCBased`, `/SMask`, `FlateDecode` PNG predictors, and optional `/Type /XObject`).
-* Fixed Plupload and Block Editor upload interception and added upload-time `_crimp_stats` tracking.
+* Improved PDF image compression (`/ICCBased`, `/SMask`, `FlateDecode` PNG predictors, and optional `/Type /XObject`).
+* Fixed Plupload and Block Editor upload interception and added `_crimp_stats` tracking on upload.
 * Added one-click **Restore** from `.orig.pdf` backups and Media Library savings display.
-* Added selective bulk checkboxes, enabled backups by default, and upgraded the **Media -> Crimp PDF** admin UI.
+* Added bulk selection checkboxes, enabled backups by default, and updated the **Media -> Crimp PDF** screen.
 
 == License ==
 
-GPL-2.0-or-later. The full license text is included in `LICENSE`.
+GPL-2.0-or-later. The full license text is in `LICENSE`.
