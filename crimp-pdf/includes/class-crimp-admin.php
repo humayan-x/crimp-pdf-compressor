@@ -241,7 +241,7 @@ class Crimp_Admin {
 						<div class="crimp-setting-card">
 							<div class="crimp-setting-copy">
 								<label class="crimp-setting-title" for="crimp-min-size-kb"><?php echo esc_html__( 'Skip PDFs under', 'crimp-pdf' ); ?></label>
-								<p class="crimp-setting-desc"><?php echo esc_html__( 'Skip small text-only PDFs during bulk runs (0 = off)', 'crimp-pdf' ); ?></p>
+								<p class="crimp-setting-desc"><?php echo esc_html__( 'Ignore PDFs smaller than this size on upload, manual compression, and the Crimp PDF page (0 = off)', 'crimp-pdf' ); ?></p>
 							</div>
 							<div class="crimp-setting-control crimp-number-control">
 								<input type="number" id="crimp-min-size-kb" name="<?php echo esc_attr( CRIMP_PDF_OPTION ); ?>[min_size_kb]" min="0" max="10240" step="50" value="<?php echo esc_attr( (string) $settings['min_size_kb'] ); ?>">

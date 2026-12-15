@@ -209,6 +209,12 @@
 			return { saved: 0, status: 'failed' };
 		}
 
+		const minBytes = (Number(settings.minSizeKb) || 0) * 1024;
+		if (minBytes > 0 && Number(item.size) > 0 && item.size < minBytes) {
+			setItemStatus(item, `Skipped (under ${settings.minSizeKb} KB)`);
+			return { saved: 0, status: 'skipped' };
+		}
+
 		currentPhase = 'fetch';
 		setItemStatus(item, 'Loading PDF…');
 		setMessage(`Loading ${item.name}…`);
@@ -247,6 +253,11 @@
 			currentPhase = '';
 			setItemStatus(item, 'Could not read PDF; unchanged');
 			return { saved: 0, status: 'failed' };
+		}
+		if (minBytes > 0 && file.size < minBytes) {
+			currentPhase = '';
+			setItemStatus(item, `Skipped (under ${settings.minSizeKb} KB)`);
+			return { saved: 0, status: 'skipped' };
 		}
 		if (skipCurrent) {
 			currentPhase = '';
@@ -603,7 +614,11 @@
 			button.disabled = false;
 			button.textContent = result.status === 'optimized'
 				? 'Compressed'
-				: result.status === 'unchanged' ? 'No savings' : 'Retry compression';
+				: result.status === 'unchanged'
+					? 'No savings'
+					: result.status === 'skipped'
+						? (isBulkRow ? 'Compress' : 'Compress PDF')
+						: 'Retry compression';
 		}
 		busySingle = false;
 		setMessage('Ready');

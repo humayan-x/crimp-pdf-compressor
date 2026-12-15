@@ -198,6 +198,22 @@ class Crimp_Media_Admin {
 		if ( $marked_optimal ) {
 			$detail      = isset( $stats['detail'] ) && is_string( $stats['detail'] ) ? $stats['detail'] : '';
 			$status_note = ' ' . ( 'skipped_protected' === $detail ? __( 'Protected: unchanged', 'crimp-pdf' ) : __( 'Already optimal', 'crimp-pdf' ) );
+		} else {
+			$min_kb    = self::crimp_get_min_size_kb();
+			$min_bytes = $min_kb * 1024;
+			$size      = is_file( $file ) ? (int) filesize( $file ) : 0;
+			if ( $min_bytes > 0 && $size > 0 && $size < $min_bytes ) {
+				return sprintf(
+					'<span class="crimp-single-status">%s</span>',
+					esc_html(
+						sprintf(
+							/* translators: %d: minimum PDF size limit in kilobytes. */
+							__( 'Skipped (under %d KB)', 'crimp-pdf' ),
+							$min_kb
+						)
+					)
+				);
+			}
 		}
 
 		return sprintf(
@@ -212,12 +228,11 @@ class Crimp_Media_Admin {
 
 	/** Render the PDF table and sequential queue below the settings form. */
 	public static function crimp_render_library_panel() {
-		$paged = isset( $_GET['paged'] ) ? max( 1, absint( $_GET['paged'] ) ) : 1; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only pagination.
-		$query = self::crimp_pdf_query( $paged, self::PAGE_SIZE );
-		$items = array();
-		foreach ( $query->posts as $attachment ) {
-			$items[] = self::crimp_item_data( $attachment );
-		}
+		$paged         = isset( $_GET['paged'] ) ? max( 1, absint( $_GET['paged'] ) ) : 1; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only pagination.
+		$page_data     = self::crimp_get_paginated_queue_items( $paged, self::PAGE_SIZE );
+		$items         = $page_data['items'];
+		$max_num_pages = $page_data['max_num_pages'];
+		$min_kb        = $page_data['min_kb'];
 		$eligible_count = count( array_filter( $items, function ( $item ) {
 			return $item['eligible'] && '' !== $item['url'];
 		} ) );
@@ -301,7 +316,16 @@ class Crimp_Media_Admin {
 					</tr></thead>
 					<tbody id="crimp-bulk-items">
 					<?php if ( empty( $items ) ) : ?>
-						<tr><td colspan="6" class="crimp-empty-state"><?php echo esc_html__( 'No PDF attachments were found. Upload a PDF to the Media Library to get started.', 'crimp-pdf' ); ?></td></tr>
+						<?php
+						$empty_message = $min_kb > 0
+							? sprintf(
+								/* translators: %d: minimum PDF size limit in kilobytes. */
+								__( 'No PDFs at or above %d KB need compression.', 'crimp-pdf' ),
+								$min_kb
+							)
+							: __( 'No PDFs need compression right now.', 'crimp-pdf' );
+						?>
+						<tr><td colspan="6" class="crimp-empty-state"><?php echo esc_html( $empty_message ); ?></td></tr>
 					<?php else : ?>
 						<?php foreach ( $items as $item ) : ?>
 							<tr id="crimp-item-<?php echo esc_attr( $item['id'] ); ?>" data-crimp-id="<?php echo esc_attr( $item['id'] ); ?>">
@@ -336,13 +360,13 @@ class Crimp_Media_Admin {
 				</table>
 			</div>
 			<?php
-			if ( $query->max_num_pages > 1 ) {
+			if ( $max_num_pages > 1 ) {
 				echo '<div class="tablenav"><div class="tablenav-pages">';
 				echo wp_kses_post( paginate_links( array(
 					'base'      => add_query_arg( 'paged', '%#%' ),
 					'format'    => '',
 					'current'   => $paged,
-					'total'     => $query->max_num_pages,
+					'total'     => $max_num_pages,
 					'prev_text' => __( '&laquo;', 'crimp-pdf' ),
 					'next_text' => __( '&raquo;', 'crimp-pdf' ),
 				) ) );
@@ -356,23 +380,51 @@ class Crimp_Media_Admin {
 
 	/** Data contract shared with the bulk queue; paths remain server-side. */
 	public static function crimp_get_page_items( $paged ) {
-		$query = self::crimp_pdf_query( max( 1, absint( $paged ) ), self::PAGE_SIZE );
-		return array_map( array( __CLASS__, 'crimp_item_data' ), $query->posts );
+		$page_data = self::crimp_get_paginated_queue_items( max( 1, absint( $paged ) ), self::PAGE_SIZE );
+		return $page_data['items'];
 	}
 
-	private static function crimp_pdf_query( $paged, $per_page ) {
-		return new WP_Query( array(
+	private static function crimp_get_min_size_kb() {
+		$settings = class_exists( 'Crimp_Admin' ) ? Crimp_Admin::crimp_get_settings() : array();
+		return isset( $settings['min_size_kb'] ) ? max( 0, absint( $settings['min_size_kb'] ) ) : 0;
+	}
+
+	private static function crimp_get_paginated_queue_items( $paged, $per_page ) {
+		$min_kb    = self::crimp_get_min_size_kb();
+		$min_bytes = $min_kb * 1024;
+		$posts     = get_posts( array(
 			'post_type'              => 'attachment',
 			'post_status'            => 'inherit',
 			'post_mime_type'         => 'application/pdf',
-			'posts_per_page'         => $per_page,
-			'paged'                  => $paged,
+			'posts_per_page'         => -1,
 			'orderby'                => 'date',
 			'order'                  => 'DESC',
-			'no_found_rows'          => false,
+			'no_found_rows'          => true,
 			'update_post_meta_cache' => true,
 			'update_post_term_cache' => false,
 		) );
+
+		$filtered = array();
+		foreach ( $posts as $attachment ) {
+			$item = self::crimp_item_data( $attachment );
+			if ( ! $item['eligible'] ) {
+				continue;
+			}
+			if ( $min_bytes > 0 && $item['size'] < $min_bytes ) {
+				continue;
+			}
+			$filtered[] = $item;
+		}
+
+		$total_items   = count( $filtered );
+		$max_num_pages = $total_items > 0 ? (int) ceil( $total_items / $per_page ) : 1;
+		$offset        = ( max( 1, $paged ) - 1 ) * $per_page;
+
+		return array(
+			'items'         => array_slice( $filtered, $offset, $per_page ),
+			'max_num_pages' => $max_num_pages,
+			'min_kb'        => $min_kb,
+		);
 	}
 
 	private static function crimp_preset_rank( $preset ) {

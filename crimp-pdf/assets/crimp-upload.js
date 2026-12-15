@@ -201,6 +201,12 @@
 			return Promise.resolve({ file, compressed: false });
 		}
 
+		const minBytes = (Number(settings.minSizeKb) || 0) * 1024;
+		if (minBytes > 0 && typeof file.size === 'number' && file.size < minBytes) {
+			showToast(`Crimp: Skipped ${file.name} (under ${settings.minSizeKb} KB).`, TOAST_AUTO_HIDE_MS);
+			return Promise.resolve({ file, compressed: false });
+		}
+
 		showToast(`Crimp: Compressing ${file.name}…`, 0);
 
 		return new Promise((resolve) => {
