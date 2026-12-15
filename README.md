@@ -5,10 +5,10 @@ Crimp is a WordPress PDF compressor. Its Rust engine runs inside the admin brows
 ## Features
 
 - **Runs in Your Browser**: Runs `crimp-core` compiled to WebAssembly (`wasm32-unknown-unknown`) inside `crimp-worker.js`.
-- **Auto-Compress on Upload**: Compresses PDFs before upload in both the Classic Media Library (`Plupload`) and Block Editor (`@wordpress/media-utils`). Saves `_crimp_stats` on upload.
-- **Bulk and Single-File Tools**: Select specific PDFs or all PDFs on a page under **Media -> Crimp PDF**. You can also compress single files from **Media -> Library** and the attachment modal.
-- **Safe Backup and Restore**: Keeps `.orig.pdf` backups beside compressed files by default. Click **Restore** to bring back the original (`POST /wp-json/crimp/v1/restore/{id}`).
-- **Protection and Size Checks**: Skips encrypted or digitally signed PDFs, keeps text and vector paths intact, and replaces files only when savings exceed 5%.
+- **Auto-Compress on Upload**: Compresses PDFs before upload in both the Classic Media Library (`Plupload`) and Block Editor (`@wordpress/media-utils`). Skips files under `min_size_kb` and saves `_crimp_stats` on upload.
+- **Bulk and Single-File Tools**: **Media -> Crimp PDF** shows only unoptimized PDFs at or above `min_size_kb`. You can also compress single files from **Media -> Library** and the attachment modal.
+- **Safe Backup and Restore**: Keeps `.orig.pdf` backups beside compressed files by default. Click **Restore** in **Media -> Library** or the attachment modal to bring back the original (`POST /wp-json/crimp/v1/restore/{id}`).
+- **Protection and Size Checks**: Skips encrypted or digitally signed PDFs, ignores files under `min_size_kb` across upload and manual runs, keeps text and vector paths intact, and replaces files only when savings exceed 5%.
 - **Three Presets**:
   - `Light` (2200 px / Q82)
   - `Balanced` (1600 px / Q72, default)

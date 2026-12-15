@@ -20,9 +20,9 @@ Compression happens in a browser Web Worker. Your PDFs are never sent to an exte
 
 * **Runs in Your Browser**: PDFs are compressed in your browser with WebAssembly. Nothing is sent to an external API.
 * **No Server Load**: Works on shared hosting. You do not need Ghostscript, Imagick, or extra PHP memory.
-* **Auto-Compress on Upload**: Compresses new PDFs before upload in both the Classic Media Library and the Block Editor. Saves compression stats right away.
-* **Bulk and Single-File Tools**: Compress selected PDFs or all PDFs on a page under **Media -> Crimp PDF**. You can also compress single files from **Media -> Library** or the attachment modal.
-* **Safe Backup and Restore**: Saves a `.orig.pdf` backup file by default. Click **Restore** anytime to bring back the original PDF.
+* **Auto-Compress on Upload**: Compresses new PDFs before upload in both the Classic Media Library and the Block Editor. Skips PDFs under your set KB limit and saves compression stats right away.
+* **Bulk and Single-File Tools**: **Media -> Crimp PDF** lists unoptimized PDFs at or above your set KB limit. You can also compress single files from **Media -> Library** or the attachment modal.
+* **Safe Backup and Restore**: Saves a `.orig.pdf` backup file by default. Click **Restore** anytime in **Media -> Library** or the attachment modal to bring back the original PDF.
 * **Protects Signed and Encrypted PDFs**: Checks each PDF first. Encrypted or digitally signed files are skipped untouched.
 * **Keeps Text and Vectors Sharp**: Never turns pages into flat images. Text, fonts, vector graphics, links, and bookmarks stay intact.
 * **Three Compression Presets**: Pick Light (2200px / Q82), Balanced (1600px / Q72), or Strong (1200px / Q60). You can also strip metadata and page thumbnails.
@@ -45,7 +45,7 @@ No. Compression runs in a browser Web Worker, so it works on standard WordPress 
 Crimp checks each PDF before changing it. Encrypted or signed PDFs are skipped untouched.
 
 = Can I restore an original PDF after compressing it? =
-Yes. Keep "Keep original backup" turned on (it is on by default). Then click **Restore** next to any compressed PDF in **Media -> Crimp PDF** or **Media -> Library**.
+Yes. Keep "Keep original backup" turned on (it is on by default). Then click **Restore** next to any compressed PDF in **Media -> Library** or the attachment details modal.
 
 == Source Code & Build Instructions ==
 
