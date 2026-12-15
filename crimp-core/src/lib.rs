@@ -315,7 +315,8 @@ fn compress_document(
     quality: u8,
     strip_meta: bool,
 ) -> CompressResult {
-    let mut changed = pdf_images::compress_images(document, max_px, quality);
+    let mut changed = pdf_images::deduplicate_images(document);
+    changed |= pdf_images::compress_images(document, max_px, quality);
     changed |= pdf_cleanup::compress_content_streams(document);
     if strip_meta {
         changed |= pdf_cleanup::strip_metadata(document);
@@ -368,5 +369,136 @@ mod tests {
 
         assert_eq!(result.output_bytes(), 96);
         assert!(result.candidate_bytes().is_empty());
+    }
+
+    #[test]
+    fn deduplicates_identical_image_xobjects_and_remaps_references() {
+        use lopdf::{Dictionary, Object, Stream};
+
+        let mut document = Document::new();
+        let make_image = || {
+            let mut dict = Dictionary::new();
+            dict.set("Type", Object::Name(b"XObject".to_vec()));
+            dict.set("Subtype", Object::Name(b"Image".to_vec()));
+            dict.set("Width", 10_i64);
+            dict.set("Height", 10_i64);
+            dict.set("BitsPerComponent", 8_i64);
+            dict.set("ColorSpace", Object::Name(b"DeviceRGB".to_vec()));
+            Object::Stream(Stream::new(dict, vec![1, 2, 3, 4]))
+        };
+
+        document.objects.insert((10, 0), make_image());
+        document.objects.insert((11, 0), make_image());
+
+        let mut xobjects = Dictionary::new();
+        xobjects.set("Im0", Object::Reference((10, 0)));
+        xobjects.set("Im1", Object::Reference((11, 0)));
+        let mut resources = Dictionary::new();
+        resources.set("XObject", Object::Dictionary(xobjects));
+        let mut page = Dictionary::new();
+        page.set("Type", Object::Name(b"Page".to_vec()));
+        page.set("Resources", Object::Dictionary(resources));
+        document.objects.insert((1, 0), Object::Dictionary(page));
+
+        assert!(pdf_images::deduplicate_images(&mut document));
+
+        let page_dict = document.objects[&(1, 0)].as_dict().unwrap();
+        let res = page_dict.get(b"Resources").unwrap().as_dict().unwrap();
+        let xobj = res.get(b"XObject").unwrap().as_dict().unwrap();
+        assert_eq!(xobj.get(b"Im0").unwrap().as_reference().unwrap(), (10, 0));
+        assert_eq!(xobj.get(b"Im1").unwrap().as_reference().unwrap(), (10, 0));
+    }
+
+    #[test]
+    fn near_grayscale_rgb_converts_to_device_gray_jpeg() {
+        use miniz_oxide::deflate::compress_to_vec_zlib;
+
+        let width = 160u32;
+        let height = 160u32;
+        let mut rgb = Vec::with_capacity((width * height * 3) as usize);
+        for i in 0..(width * height) {
+            let v = (i % 256) as u8;
+            rgb.push(v);
+            rgb.push(v.saturating_add(1));
+            rgb.push(v);
+        }
+        let deflated = compress_to_vec_zlib(&rgb, 6);
+        let encoded = image_compression::compress_image(
+            &deflated,
+            width,
+            height,
+            b"DeviceRGB",
+            false,
+            image_compression::ImageFormat::Flate {
+                png_predictor: false,
+            },
+            1600,
+            72,
+            64 * 1024 * 1024,
+        )
+        .unwrap();
+
+        assert_eq!(encoded.color_space, b"DeviceGray");
+    }
+
+    #[test]
+    fn cmyk_flate_converts_to_device_rgb_jpeg() {
+        use miniz_oxide::deflate::compress_to_vec_zlib;
+
+        let width = 160u32;
+        let height = 160u32;
+        let mut cmyk = Vec::with_capacity((width * height * 4) as usize);
+        for _ in 0..(width * height) {
+            // Pure cyan: C=255, M=0, Y=0, K=0 -> R=0, G=255, B=255.
+            cmyk.extend_from_slice(&[255, 0, 0, 0]);
+        }
+        let deflated = compress_to_vec_zlib(&cmyk, 6);
+        let encoded = image_compression::compress_image(
+            &deflated,
+            width,
+            height,
+            b"DeviceCMYK",
+            false,
+            image_compression::ImageFormat::Flate {
+                png_predictor: false,
+            },
+            1600,
+            72,
+            64 * 1024 * 1024,
+        )
+        .unwrap();
+
+        assert_eq!(encoded.color_space, b"DeviceRGB");
+    }
+
+    #[test]
+    fn cmyk_jpeg_converts_to_device_rgb_jpeg() {
+        use jpeg_encoder::{ColorType, Encoder};
+
+        let width = 160u16;
+        let height = 160u16;
+        let mut cmyk = Vec::with_capacity(usize::from(width) * usize::from(height) * 4);
+        for _ in 0..(usize::from(width) * usize::from(height)) {
+            cmyk.extend_from_slice(&[200, 40, 10, 20]);
+        }
+        let mut jpeg = Vec::new();
+        Encoder::new(&mut jpeg, 90)
+            .encode(&cmyk, width, height, ColorType::Cmyk)
+            .unwrap();
+
+        let encoded = image_compression::compress_image(
+            &jpeg,
+            u32::from(width),
+            u32::from(height),
+            b"DeviceCMYK",
+            false,
+            image_compression::ImageFormat::Jpeg,
+            1600,
+            72,
+            64 * 1024 * 1024,
+        )
+        .unwrap();
+
+        assert_eq!(encoded.color_space, b"DeviceRGB");
     }
 }

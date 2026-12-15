@@ -1,6 +1,7 @@
 //! Finds supported image XObjects and replaces only successfully smaller ones.
 
 use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
 
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
 
@@ -14,6 +15,137 @@ struct ResolvedImage {
     preserve_color_space: bool,
     format: ImageFormat,
     keep_dimensions: bool,
+}
+
+/// Losslessly deduplicate identical image XObjects by remapping references to
+/// a single canonical ObjectId. Orphaned duplicates are pruned by the caller.
+pub(super) fn deduplicate_images(document: &mut Document) -> bool {
+    let mut image_ids: Vec<ObjectId> = document
+        .objects
+        .iter()
+        .filter_map(|(id, obj)| {
+            let stream = obj.as_stream().ok()?;
+            if let Ok(obj_type) = stream.dict.get(b"Type") {
+                if obj_type.as_name().ok() != Some(b"XObject") {
+                    return None;
+                }
+            }
+            name_is(&stream.dict, b"Subtype", b"Image").then_some(*id)
+        })
+        .collect();
+
+    if image_ids.len() < 2 {
+        return false;
+    }
+    image_ids.sort_unstable();
+
+    let mut buckets: HashMap<u64, Vec<ObjectId>> = HashMap::new();
+    let mut remap: HashMap<ObjectId, ObjectId> = HashMap::new();
+
+    for id in image_ids {
+        let Some(stream) = document.objects.get(&id).and_then(|o| o.as_stream().ok()) else {
+            continue;
+        };
+        let sig = hash_image_stream(stream);
+        let bucket = buckets.entry(sig).or_default();
+        let canonical = bucket.iter().copied().find(|&cand_id| {
+            document
+                .objects
+                .get(&cand_id)
+                .and_then(|o| o.as_stream().ok())
+                .is_some_and(|cand_stream| image_streams_equal(stream, cand_stream))
+        });
+        if let Some(canonical_id) = canonical {
+            if canonical_id != id {
+                remap.insert(id, canonical_id);
+            }
+        } else {
+            bucket.push(id);
+        }
+    }
+
+    if remap.is_empty() {
+        return false;
+    }
+
+    for object in document.objects.values_mut() {
+        remap_references_in_object(object, &remap);
+    }
+
+    true
+}
+
+fn hash_image_stream(stream: &Stream) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    stream.content.len().hash(&mut hasher);
+    stream.content.hash(&mut hasher);
+    let mut keys: Vec<&Vec<u8>> = stream
+        .dict
+        .iter()
+        .map(|(k, _)| k)
+        .filter(|k| k.as_slice() != b"Length")
+        .collect();
+    keys.sort();
+    for key in keys {
+        key.hash(&mut hasher);
+        if let Ok(val) = stream.dict.get(key) {
+            format!("{val:?}").hash(&mut hasher);
+        }
+    }
+    hasher.finish()
+}
+
+fn image_streams_equal(a: &Stream, b: &Stream) -> bool {
+    if a.content != b.content {
+        return false;
+    }
+    let a_entries: Vec<(&[u8], String)> = {
+        let mut items: Vec<(&[u8], String)> = a
+            .dict
+            .iter()
+            .filter(|(k, _)| k.as_slice() != b"Length")
+            .map(|(k, v)| (k.as_slice(), format!("{v:?}")))
+            .collect();
+        items.sort_by(|x, y| x.0.cmp(y.0));
+        items
+    };
+    let b_entries: Vec<(&[u8], String)> = {
+        let mut items: Vec<(&[u8], String)> = b
+            .dict
+            .iter()
+            .filter(|(k, _)| k.as_slice() != b"Length")
+            .map(|(k, v)| (k.as_slice(), format!("{v:?}")))
+            .collect();
+        items.sort_by(|x, y| x.0.cmp(y.0));
+        items
+    };
+    a_entries == b_entries
+}
+
+fn remap_references_in_object(object: &mut Object, remap: &HashMap<ObjectId, ObjectId>) {
+    match object {
+        Object::Reference(id) => {
+            if let Some(&canonical) = remap.get(id) {
+                *id = canonical;
+            }
+        }
+        Object::Array(items) => {
+            for item in items {
+                remap_references_in_object(item, remap);
+            }
+        }
+        Object::Dictionary(dict) => {
+            for (_, value) in dict.iter_mut() {
+                remap_references_in_object(value, remap);
+            }
+        }
+        Object::Stream(stream) => {
+            for (_, value) in stream.dict.iter_mut() {
+                remap_references_in_object(value, remap);
+            }
+        }
+        _ => {}
+    }
 }
 
 pub(super) fn compress_images(document: &mut Document, max_px: u32, quality: u8) -> bool {
@@ -45,6 +177,7 @@ pub(super) fn compress_images(document: &mut Document, max_px: u32, quality: u8)
             width,
             height,
             info.color_space,
+            info.preserve_color_space,
             info.format,
             effective_max_px,
             quality,
@@ -230,6 +363,7 @@ fn resolve_color_space(document: &Document, stream: &Stream) -> Option<(&'static
         return match name {
             b"DeviceRGB" | b"RGB" => Some((b"DeviceRGB".as_slice(), false)),
             b"DeviceGray" | b"G" => Some((b"DeviceGray".as_slice(), false)),
+            b"DeviceCMYK" | b"CMYK" => Some((b"DeviceCMYK".as_slice(), false)),
             _ => None,
         };
     }
@@ -271,7 +405,11 @@ fn flate_predictor(
     if !(10..=15).contains(&predictor) {
         return None;
     }
-    let expected_colors = if color_space == b"DeviceGray" { 1 } else { 3 };
+    let expected_colors = match color_space {
+        b"DeviceGray" => 1,
+        b"DeviceCMYK" => 4,
+        _ => 3,
+    };
     let colors = dict
         .get(b"Colors")
         .and_then(Object::as_i64)

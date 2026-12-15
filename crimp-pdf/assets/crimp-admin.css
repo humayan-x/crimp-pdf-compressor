@@ -1,10 +1,63 @@
-.crimp-upload-status {
-	margin: 8px 0;
-	padding: 8px 12px;
+.crimp-upload-toast {
+	position: fixed;
+	inset: auto 24px 24px auto;
+	z-index: 100000;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	margin: 0;
+	padding: 10px 12px 10px 14px;
+	max-width: min(360px, calc(100vw - 48px));
+	border: 1px solid #3c434a;
+	border-radius: 8px;
+	background: #1d2327;
+	color: #fff;
+	font-size: 13px;
+	line-height: 1.4;
+	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
 }
 
-.crimp-upload-status[hidden] {
+.crimp-upload-toast[hidden] {
 	display: none;
+}
+
+.crimp-upload-toast[popover] {
+	position: fixed;
+	inset: auto 24px 24px auto;
+	margin: 0;
+}
+
+.crimp-upload-toast-text {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.crimp-upload-toast-dismiss {
+	flex: 0 0 auto;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border: 0;
+	border-radius: 4px;
+	background: transparent;
+	color: #c3c4c7;
+	font-size: 18px;
+	line-height: 1;
+	cursor: pointer;
+}
+
+.crimp-upload-toast-dismiss:hover {
+	color: #fff;
+	background: rgba(255, 255, 255, 0.12);
+}
+
+.crimp-upload-toast-dismiss:focus-visible {
+	outline: 2px solid #72aee6;
+	outline-offset: 1px;
+	color: #fff;
 }
 
 .crimp-admin {
@@ -88,20 +141,21 @@
 	font-size: 13px;
 }
 
-/* 4 setting cards in a single row */
+/* Setting cards in a flexible wrapping row */
 .crimp-settings-grid {
-	display: grid;
-	grid-template-columns: repeat(4, minmax(0, 1fr));
+	display: flex;
+	flex-wrap: wrap;
 	gap: 12px;
 }
 
 .crimp-setting-card {
-	min-width: 0;
+	flex: 1 1 auto;
+	min-width: 240px;
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
 	gap: 12px;
-	padding: 14px 16px;
+	padding: 16px;
 	border: 1px solid #e2e4e7;
 	border-radius: 8px;
 	background: #f8f9fa;
@@ -129,7 +183,7 @@
 }
 
 .crimp-setting-control {
-	flex: 0 1 auto;
+	flex: 0 0 auto;
 	min-width: 0;
 	display: flex;
 	align-items: center;
@@ -144,6 +198,23 @@
 	padding-right: 28px;
 	font-size: 12px;
 	border-radius: 6px;
+}
+
+.crimp-number-control {
+	gap: 6px;
+}
+
+.crimp-number-control input[type="number"] {
+	width: 82px;
+	min-height: 32px;
+	font-size: 12px;
+	border-radius: 6px;
+}
+
+.crimp-unit {
+	font-size: 12px;
+	color: #50575e;
+	font-weight: 500;
 }
 
 /* Accessible compact toggle switch */
@@ -199,10 +270,10 @@
 	outline-offset: 2px;
 }
 
-/* PDF media library top row: 3 stat cards + optimize controls in one row */
+/* PDF media library top row: 4 stat cards + optimize controls in one row */
 .crimp-library-toolbar {
 	display: grid;
-	grid-template-columns: minmax(0, 3fr) minmax(0, 1.4fr);
+	grid-template-columns: minmax(0, 3.4fr) minmax(0, 1.4fr);
 	gap: 12px;
 	margin-bottom: 16px;
 	align-items: stretch;
@@ -210,7 +281,7 @@
 
 .crimp-stats-grid {
 	display: grid;
-	grid-template-columns: repeat(3, minmax(0, 1fr));
+	grid-template-columns: repeat(4, minmax(0, 1fr));
 	gap: 12px;
 }
 
@@ -302,6 +373,7 @@
 
 /* Table */
 .crimp-table-wrap {
+	container-type: inline-size;
 	border: 1px solid #e2e4e7;
 	border-radius: 8px;
 	overflow-x: auto;
@@ -311,6 +383,7 @@
 .crimp-admin .crimp-pdf-table {
 	border: none;
 	box-shadow: none;
+	margin: 0;
 }
 
 .crimp-admin .crimp-pdf-table thead th,
@@ -319,18 +392,18 @@
 	border-bottom: 1px solid #dcdcde;
 	font-weight: 600;
 	color: #1d2327;
-	padding: 10px 14px;
+	padding: 12px 16px;
 	vertical-align: middle;
 }
 
 .crimp-admin .crimp-pdf-table .check-column {
-	width: 38px;
-	padding: 10px 0 10px 14px;
+	width: 40px;
+	padding: 12px 0 12px 16px;
 	text-align: center;
 }
 
 .crimp-admin .crimp-pdf-table tbody td {
-	padding: 10px 14px;
+	padding: 12px 16px;
 	vertical-align: middle;
 }
 
@@ -339,12 +412,19 @@
 }
 
 .crimp-admin .crimp-pdf-table th:nth-child(3),
-.crimp-admin .crimp-pdf-table th:nth-child(5),
+.crimp-admin .crimp-pdf-table th:nth-child(5) {
+	width: 128px;
+}
+
 .crimp-admin .crimp-pdf-table th.crimp-actions-col {
-	width: 130px;
+	width: 172px;
 }
 
 .crimp-item-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
 	white-space: nowrap;
 }
 
@@ -371,9 +451,13 @@
 	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
-	gap: 10px;
+	gap: 12px;
 	margin: 0 0 16px;
-	padding: 10px 14px;
+	padding: 12px 16px;
+}
+
+.crimp-admin .crimp-backup-notice.is-dismissible {
+	padding-right: 40px;
 }
 
 .crimp-admin .crimp-backup-notice p {
@@ -427,9 +511,65 @@
 	}
 }
 
-@media screen and (max-width: 1280px) {
-	.crimp-settings-grid {
-		grid-template-columns: repeat(2, minmax(0, 1fr));
+@container (width < 640px) {
+	.crimp-admin .crimp-pdf-table,
+	.crimp-admin .crimp-pdf-table tbody,
+	.crimp-admin .crimp-pdf-table tr,
+	.crimp-admin .crimp-pdf-table th,
+	.crimp-admin .crimp-pdf-table td {
+		display: block;
+		width: 100%;
+	}
+
+	.crimp-admin .crimp-pdf-table thead {
+		display: none;
+	}
+
+	.crimp-admin .crimp-pdf-table tbody tr {
+		padding: 12px 16px;
+		border-bottom: 1px solid #e2e4e7;
+	}
+
+	.crimp-admin .crimp-pdf-table tbody tr:last-child {
+		border-bottom: none;
+	}
+
+	.crimp-admin .crimp-pdf-table tbody th.check-column {
+		display: inline-flex;
+		align-items: center;
+		width: auto;
+		padding: 0 8px 8px 0;
+		text-align: left;
+		vertical-align: middle;
+	}
+
+	.crimp-admin .crimp-pdf-table tbody td.crimp-item-name {
+		display: inline-block;
+		width: calc(100% - 36px);
+		padding: 0 0 8px;
+		vertical-align: middle;
+	}
+
+	.crimp-admin .crimp-pdf-table tbody td:not(.crimp-item-name):not(.crimp-empty-state) {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+		padding: 6px 0;
+		border-top: 1px solid #f0f0f1;
+		text-align: right;
+	}
+
+	.crimp-admin .crimp-pdf-table tbody td:not(.crimp-item-name):not(.crimp-empty-state)::before {
+		content: attr(data-label);
+		font-size: 12px;
+		font-weight: 600;
+		color: #50575e;
+		text-align: left;
+	}
+
+	.crimp-item-actions {
+		justify-content: flex-end;
 	}
 }
 
@@ -444,9 +584,20 @@
 		padding: 16px;
 	}
 
-	.crimp-settings-grid,
+	.crimp-setting-card {
+		flex-basis: 100%;
+	}
+
 	.crimp-stats-grid {
-		grid-template-columns: 1fr;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+
+	.crimp-admin .crimp-pdf-table tbody td:not(.crimp-empty-state) {
+		display: flex;
+	}
+
+	.crimp-admin .crimp-pdf-table tbody td.crimp-item-name {
+		display: inline-block;
 	}
 
 	.crimp-admin .crimp-progress-wrap {

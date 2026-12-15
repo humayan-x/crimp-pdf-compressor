@@ -1,44 +1,33 @@
-/* Local PDF compression before WordPress starts its normal upload request. */
+/* Capture-phase DOM PDF compression before WordPress uploads + stats recording. */
 (function () {
 	'use strict';
 
 	const config = window.crimpPdfConfig || {};
-	const settings = config.settings || {};
-	const TIMEOUT_MS = 60_000;
+	const settings = config.settings || window.crimpSettings || {};
+	if (!settings.autoCompress) {
+		return;
+	}
+
+	const TIMEOUT_MS = 180_000;
 	const MIN_SAVING_RATIO = 0.05;
+	const STATS_TTL_MS = 120_000;
+	const TOAST_AUTO_HIDE_MS = 4000;
+
 	const activeWorkers = new Set();
-	const preparedPluploadFiles = new WeakSet();
-	const preparedNativeFiles = new WeakSet();
-	const compressedMeta = new WeakMap();
-	let statusNode;
+	const pendingStats = new Map();
 	let jobSequence = 0;
+	let toastNode = null;
+	let toastTextNode = null;
+	let toastTimer = null;
+
+	const supportsPopover =
+		typeof HTMLElement !== 'undefined' &&
+		Object.prototype.hasOwnProperty.call(HTMLElement.prototype, 'popover');
 
 	function isPdf(file) {
 		if (!file) return false;
 		const name = typeof file.name === 'string' ? file.name : '';
 		return file.type === 'application/pdf' || /\.pdf$/i.test(name);
-	}
-
-	function getStatusNode() {
-		if (statusNode && document.contains(statusNode)) return statusNode;
-
-		statusNode = document.createElement('div');
-		statusNode.className = 'notice crimp-upload-status';
-		statusNode.setAttribute('role', 'status');
-		statusNode.setAttribute('aria-live', 'polite');
-		statusNode.hidden = true;
-
-		const host = document.querySelector('.media-upload-form, #plupload-upload-ui, .editor-styles-wrapper') || document.body;
-		host.insertBefore(statusNode, host.firstChild);
-		return statusNode;
-	}
-
-	function showStatus(message, saved) {
-		const node = getStatusNode();
-		node.hidden = false;
-		node.classList.toggle('notice-success', Boolean(saved));
-		node.classList.toggle('notice-info', !saved);
-		node.textContent = message;
 	}
 
 	function formatBytes(bytes) {
@@ -53,46 +42,152 @@
 		return `${value.toFixed(value >= 10 ? 0 : 1)} ${units[unit]}`;
 	}
 
-	function fallback(file, reason) {
-		showStatus(reason || 'PDF kept unchanged; upload continues.', false);
-		return file;
+	function getToastNode() {
+		if (toastNode && document.contains(toastNode)) return toastNode;
+		toastNode = document.createElement('div');
+		toastNode.id = 'crimp-upload-toast';
+		toastNode.className = 'crimp-upload-toast';
+		toastNode.setAttribute('role', 'status');
+		toastNode.setAttribute('aria-live', 'polite');
+		toastNode.hidden = true;
+		if (supportsPopover) {
+			toastNode.setAttribute('popover', 'manual');
+		}
+
+		toastTextNode = document.createElement('span');
+		toastTextNode.className = 'crimp-upload-toast-text';
+
+		const dismissBtn = document.createElement('button');
+		dismissBtn.type = 'button';
+		dismissBtn.className = 'crimp-upload-toast-dismiss';
+		dismissBtn.setAttribute('aria-label', 'Dismiss notification');
+		dismissBtn.textContent = '×';
+		if (supportsPopover) {
+			dismissBtn.setAttribute('popovertarget', 'crimp-upload-toast');
+			dismissBtn.setAttribute('popovertargetaction', 'hide');
+		}
+		dismissBtn.addEventListener('click', hideToast);
+
+		toastNode.appendChild(toastTextNode);
+		toastNode.appendChild(dismissBtn);
+		(document.body || document.documentElement).appendChild(toastNode);
+		return toastNode;
 	}
 
-	function candidateSavingsMessage(inputBytes, candidateBytes) {
-		if (!Number.isFinite(inputBytes) || inputBytes < 1 || !Number.isFinite(candidateBytes)) {
-			return 'Compression savings could not be verified; original upload continues.';
+	function showToast(message, autoHideMs) {
+		window.clearTimeout(toastTimer);
+		toastTimer = null;
+		const node = getToastNode();
+		toastTextNode.textContent = message;
+		node.hidden = false;
+		if (supportsPopover && typeof node.showPopover === 'function') {
+			try {
+				if (!node.matches(':popover-open')) {
+					node.showPopover();
+				}
+			} catch (err) {
+				// Fall back to standard fixed positioning if popover fails.
+			}
 		}
-		if (candidateBytes >= inputBytes) {
-			return `Compressed candidate was not smaller (${formatBytes(inputBytes)} → ${formatBytes(candidateBytes)}); original upload continues.`;
+		if (autoHideMs > 0) {
+			toastTimer = window.setTimeout(hideToast, autoHideMs);
 		}
-		const savedBytes = inputBytes - candidateBytes;
-		const savedPercent = ((savedBytes / inputBytes) * 100).toFixed(1);
-		return `Only ${savedPercent}% saved (${formatBytes(savedBytes)}); below 5%, original upload continues.`;
 	}
 
-	function unchangedReason(result, inputBytes) {
-		if (result.status === 'skipped_protected') {
-			return 'PDF is signed or protected; original upload continues.';
+	function hideToast() {
+		window.clearTimeout(toastTimer);
+		toastTimer = null;
+		if (!toastNode) return;
+		if (supportsPopover && typeof toastNode.hidePopover === 'function') {
+			try {
+				if (toastNode.matches(':popover-open')) {
+					toastNode.hidePopover();
+				}
+			} catch (err) {
+				// Ignore if already closed.
+			}
 		}
-		if (result.status === 'already_optimal' && result.detail === 'no_supported_changes') {
-			return 'No supported streams could be reduced; original upload continues.';
-		}
-		if (result.status === 'already_optimal' && result.detail === 'below_savings_threshold') {
-			return candidateSavingsMessage(inputBytes, result.outputBytes);
-		}
-		if (result.status === 'failed') {
-			return `Crimp could not process this PDF${result.error ? ` (${result.error})` : ''}; original upload continues.`;
-		}
-		return 'PDF kept unchanged; upload continues.';
+		toastNode.hidden = true;
 	}
 
-	function prepareFiles(files) {
-		return files.reduce((pending, file) => pending.then((prepared) =>
-			compressPdf(file).then((result) => {
-				prepared.push(result);
-				return prepared;
-			})
-		), Promise.resolve([]));
+	function normalizeFilename(name) {
+		if (typeof name !== 'string' || !name) return '';
+		let base = name.split(/[\\/]/).pop().split(/[?#]/)[0];
+		try {
+			base = decodeURIComponent(base);
+		} catch (err) {
+			// Keep raw basename if malformed URI encoding.
+		}
+		return base
+			.toLowerCase()
+			.replace(/\.pdf$/i, '')
+			.replace(/[^a-z0-9]+/g, '-')
+			.replace(/^-+|-+$/g, '');
+	}
+
+	function prunePendingStats(now) {
+		for (const [key, entry] of pendingStats.entries()) {
+			if (now - entry.createdAt > STATS_TTL_MS) {
+				pendingStats.delete(key);
+			}
+		}
+	}
+
+	function storePendingStat(filename, originalBytes, compressedBytes, preset) {
+		const key = normalizeFilename(filename);
+		if (!key) return;
+		const now = Date.now();
+		prunePendingStats(now);
+		pendingStats.set(key, {
+			originalBytes,
+			compressedBytes,
+			preset,
+			createdAt: now,
+		});
+	}
+
+	function consumePendingStat(filename) {
+		const key = normalizeFilename(filename);
+		if (!key) return null;
+		const now = Date.now();
+		prunePendingStats(now);
+		if (pendingStats.has(key)) {
+			const entry = pendingStats.get(key);
+			pendingStats.delete(key);
+			return entry;
+		}
+		// Match WordPress wp_unique_filename() suffixes like "-1", "-2".
+		const withoutSuffix = key.replace(/-\d+$/, '');
+		if (withoutSuffix !== key && pendingStats.has(withoutSuffix)) {
+			const entry = pendingStats.get(withoutSuffix);
+			pendingStats.delete(withoutSuffix);
+			return entry;
+		}
+		return null;
+	}
+
+	function sendStats(attachmentId, filename) {
+		const id = Number(attachmentId);
+		if (!Number.isInteger(id) || id < 1 || !config.restUrl || !config.nonce) return;
+		const stat = consumePendingStat(filename);
+		if (!stat) return;
+
+		const url = `${config.restUrl.replace(/\/+$/, '')}/stats/${id}`;
+		fetch(url, {
+			method: 'POST',
+			credentials: 'same-origin',
+			headers: {
+				'Content-Type': 'application/json',
+				'X-WP-Nonce': config.nonce,
+			},
+			body: JSON.stringify({
+				original_bytes: stat.originalBytes,
+				compressed_bytes: stat.compressedBytes,
+				preset: stat.preset,
+			}),
+		}).catch(() => {
+			// Background stats failure must not disrupt the upload flow.
+		});
 	}
 
 	function terminateWorker(worker) {
@@ -102,35 +197,37 @@
 	}
 
 	function compressPdf(file) {
-		if (!settings.autoCompress || !isPdf(file)) {
-			return Promise.resolve(file);
-		}
-		if (typeof Worker === 'undefined' || !config.workerUrl || typeof file.arrayBuffer !== 'function') {
-			return Promise.resolve(fallback(file, 'PDF kept unchanged; local compression is unavailable. Upload continues.'));
+		if (!isPdf(file) || typeof Worker === 'undefined' || !config.workerUrl || typeof file.arrayBuffer !== 'function') {
+			return Promise.resolve({ file, compressed: false });
 		}
 
-		showStatus('Compressing PDF locally…', false);
+		showToast(`Crimp: Compressing ${file.name} locally…`, 0);
+
 		return new Promise((resolve) => {
 			let worker;
 			let settled = false;
 			const jobId = `crimp-${Date.now()}-${++jobSequence}`;
-			const timer = window.setTimeout(() => {
-				finish(fallback(file, 'PDF kept unchanged; local processing timed out. Upload continues.'));
-			}, TIMEOUT_MS);
+			let timer = window.setTimeout(() => finish({ file, compressed: false }), TIMEOUT_MS);
 
-			function finish(result) {
+			function resetTimer() {
+				if (settled) return;
+				window.clearTimeout(timer);
+				timer = window.setTimeout(() => finish({ file, compressed: false }), TIMEOUT_MS);
+			}
+
+			function finish(outcome) {
 				if (settled) return;
 				settled = true;
 				window.clearTimeout(timer);
 				terminateWorker(worker);
-				resolve(result);
+				resolve(outcome);
 			}
 
 			try {
 				worker = new Worker(config.workerUrl);
 				activeWorkers.add(worker);
-			} catch (error) {
-				finish(fallback(file, 'PDF kept unchanged; local compression is unavailable. Upload continues.'));
+			} catch (err) {
+				finish({ file, compressed: false });
 				return;
 			}
 
@@ -138,244 +235,356 @@
 				const message = event.data;
 				if (!message || message.id !== jobId) return;
 				if (message.type === 'progress') {
-					if (message.stage === 'initializing' || message.stage === 'compressing') {
-						showStatus('Compressing PDF locally…', false);
-					}
+					resetTimer();
 					return;
 				}
 				if (message.type === 'error') {
-					const reason = message.error && typeof message.error.message === 'string'
-						? message.error.message
-						: 'Local compression failed.';
-					finish(fallback(file, `PDF kept unchanged (${reason}). Upload continues.`));
+					finish({ file, compressed: false });
 					return;
 				}
 				if (message.type !== 'result' || !message.result) return;
 
 				const result = message.result;
+				if (result.status === 'skipped_protected' || result.status !== 'compressed') {
+					finish({ file, compressed: false });
+					return;
+				}
+
 				const output = result.output;
-				const validOutput = output instanceof ArrayBuffer && output.byteLength > 0 &&
-					result.inputBytes === file.size && result.outputBytes === output.byteLength;
-				const enoughSaving = validOutput && result.inputBytes > 0 &&
+				const validOutput =
+					output instanceof ArrayBuffer &&
+					output.byteLength > 0 &&
+					result.inputBytes === file.size &&
+					result.outputBytes === output.byteLength;
+				const enoughSaving =
+					validOutput &&
+					result.inputBytes > 0 &&
 					result.outputBytes < result.inputBytes * (1 - MIN_SAVING_RATIO);
-				if (result.status === 'compressed' && !validOutput) {
-					finish(fallback(file, 'Compressed output could not be verified; original upload continues.'));
-					return;
-				}
-				if (result.status === 'compressed' && !enoughSaving) {
-					finish(fallback(file, candidateSavingsMessage(result.inputBytes, result.outputBytes)));
-					return;
-				}
-				if (result.status !== 'compressed') {
-					finish(fallback(file, unchangedReason(result, file.size)));
+
+				if (!validOutput || !enoughSaving) {
+					finish({ file, compressed: false });
 					return;
 				}
 
 				try {
-					const compressed = new File([output], file.name, {
+					const compressedFile = new File([output], file.name, {
 						type: 'application/pdf',
 						lastModified: file.lastModified || Date.now(),
 					});
-					compressedMeta.set(compressed, {
+					const preset = settings.preset || 'balanced';
+					storePendingStat(file.name, file.size, compressedFile.size, preset);
+					finish({
+						file: compressedFile,
+						compressed: true,
 						originalBytes: file.size,
-						compressedBytes: compressed.size,
-						preset: settings.preset || 'balanced',
+						compressedBytes: compressedFile.size,
 					});
-					const savedBytes = file.size - compressed.size;
-					const savedPercent = Math.round((savedBytes / file.size) * 100);
-					showStatus(`PDF compressed locally: saved ${formatBytes(savedBytes)} (${savedPercent}%).`, true);
-					finish(compressed);
-				} catch (error) {
-					finish(fallback(file, 'PDF kept unchanged; the browser could not create the compressed file. Upload continues.'));
+				} catch (err) {
+					finish({ file, compressed: false });
 				}
 			};
 
-			worker.onerror = () => finish(fallback(file, 'PDF kept unchanged; local compression failed. Upload continues.'));
-			worker.onmessageerror = () => finish(fallback(file, 'PDF kept unchanged; local compression failed. Upload continues.'));
+			worker.onerror = () => finish({ file, compressed: false });
+			worker.onmessageerror = () => finish({ file, compressed: false });
 
-			file.arrayBuffer().then((buffer) => {
-				if (settled) return;
-				worker.postMessage({
-					type: 'compress',
-					id: jobId,
-					buffer,
-					preset: settings.preset || 'balanced',
-					stripMeta: settings.stripMeta !== false,
-				}, [buffer]);
-			}).catch(() => finish(fallback(file, 'PDF kept unchanged; it could not be read locally. Upload continues.')));
+			file.arrayBuffer()
+				.then((buffer) => {
+					if (settled) return;
+					worker.postMessage(
+						{
+							type: 'compress',
+							id: jobId,
+							buffer,
+							preset: settings.preset || 'balanced',
+							stripMeta: settings.stripMeta !== false,
+						},
+						[buffer]
+					);
+				})
+				.catch(() => finish({ file, compressed: false }));
 		});
 	}
 
-	function wrapMediaUtilsTarget(target) {
-		if (!target || typeof target.uploadMedia !== 'function' || target.uploadMedia.__crimpWrapped) return;
+	async function processFiles(files) {
+		const output = [];
+		let totalOriginal = 0;
+		let totalCompressed = 0;
+		let compressedCount = 0;
 
-		const original = target.uploadMedia;
-		const wrapped = function (args) {
-			if (!settings.autoCompress || !args || !args.filesList) return original.apply(this, arguments);
-
-			const files = Array.from(args.filesList);
-			if (!files.some(isPdf)) return original.apply(this, arguments);
-
-			const preparedArgs = Object.assign({}, args, { filesList: files });
-			return prepareFiles(files)
-				.catch(() => files)
-				.then((preparedFiles) => {
-					const hasCompressed = preparedFiles.some((file) => compressedMeta.has(file));
-					if (!hasCompressed) {
-						preparedArgs.filesList = preparedFiles;
-						return original.call(this, preparedArgs);
-					}
-					if (preparedFiles.length === 1) {
-						const meta = compressedMeta.get(preparedFiles[0]);
-						preparedArgs.filesList = preparedFiles;
-						preparedArgs.additionalData = Object.assign({}, preparedArgs.additionalData || {}, {
-							crimp_original_bytes: meta.originalBytes,
-							crimp_compressed_bytes: meta.compressedBytes,
-							crimp_preset: meta.preset,
-						});
-						return original.call(this, preparedArgs);
-					}
-					return preparedFiles.reduce((chain, file) => chain.then(() => {
-						const meta = compressedMeta.get(file);
-						const itemArgs = Object.assign({}, args, { filesList: [file] });
-						if (meta) {
-							itemArgs.additionalData = Object.assign({}, args.additionalData || {}, {
-								crimp_original_bytes: meta.originalBytes,
-								crimp_compressed_bytes: meta.compressedBytes,
-								crimp_preset: meta.preset,
-							});
-						}
-						return original.call(this, itemArgs);
-					}), Promise.resolve());
-				});
-		};
-		wrapped.__crimpWrapped = true;
-		target.uploadMedia = wrapped;
-	}
-
-	function wrapMediaUtils() {
-		const mediaUtils = window.wp && window.wp.mediaUtils;
-		if (!mediaUtils) return;
-		wrapMediaUtilsTarget(mediaUtils);
-		wrapMediaUtilsTarget(mediaUtils.utils);
-	}
-
-	function getNativePluploadFile(pluploadFile) {
-		if (!pluploadFile) return null;
-		if (typeof pluploadFile.getNative === 'function') {
-			const nativeFile = pluploadFile.getNative();
-			if (nativeFile) return nativeFile;
-		}
-		const source = typeof pluploadFile.getSource === 'function' ? pluploadFile.getSource() : null;
-		if (source && typeof source.getSource === 'function') {
-			return source.getSource();
-		}
-		return source;
-	}
-
-	function clearMultipartStats(up) {
-		if (!up || !up.settings || !up.settings.multipart_params) return;
-		delete up.settings.multipart_params.crimp_original_bytes;
-		delete up.settings.multipart_params.crimp_compressed_bytes;
-		delete up.settings.multipart_params.crimp_preset;
-	}
-
-	function attachPlupload(uploader) {
-		if (!uploader || uploader.__crimpUploadAttached || typeof uploader.bind !== 'function') return;
-		uploader.__crimpUploadAttached = true;
-		uploader.bind('FileUploaded', (up) => clearMultipartStats(up));
-		uploader.bind('Error', (up) => clearMultipartStats(up));
-		uploader.bind('BeforeUpload', (up, pluploadFile) => {
-			if (!settings.autoCompress || !pluploadFile) return;
-			const nativeFile = getNativePluploadFile(pluploadFile);
-			if (preparedPluploadFiles.has(pluploadFile) || (nativeFile && preparedNativeFiles.has(nativeFile))) {
-				preparedPluploadFiles.add(pluploadFile);
-				const meta = nativeFile ? compressedMeta.get(nativeFile) : null;
-				if (meta && up && up.settings) {
-					up.settings.multipart_params = Object.assign({}, up.settings.multipart_params || {}, {
-						crimp_original_bytes: meta.originalBytes,
-						crimp_compressed_bytes: meta.compressedBytes,
-						crimp_preset: meta.preset,
-					});
-				} else {
-					clearMultipartStats(up);
-				}
-				return;
+		for (const file of files) {
+			if (!isPdf(file)) {
+				output.push(file);
+				continue;
 			}
-			if (!isPdf({ name: pluploadFile.name, type: pluploadFile.type }) || !nativeFile || typeof nativeFile.arrayBuffer !== 'function') return;
-
-			// Defer this Plupload item until local compression finishes, then
-			// replace it with a native File via Plupload's queue API so mOxie
-			// builds a valid transport source.
-			if (window.plupload && typeof window.plupload.QUEUED !== 'undefined') {
-				pluploadFile.status = window.plupload.QUEUED;
-			}
-			up.stop();
-			compressPdf(nativeFile).catch(() => nativeFile).then((preparedFile) => {
-				if (preparedFile !== nativeFile) {
-					preparedNativeFiles.add(preparedFile);
-					up.removeFile(pluploadFile);
-					up.addFile(preparedFile, preparedFile.name);
-				} else {
-					preparedPluploadFiles.add(pluploadFile);
-					if (window.plupload && typeof window.plupload.QUEUED !== 'undefined') {
-						pluploadFile.status = window.plupload.QUEUED;
-					}
+			try {
+				const outcome = await compressPdf(file);
+				output.push(outcome.file);
+				if (outcome.compressed) {
+					compressedCount += 1;
+					totalOriginal += outcome.originalBytes;
+					totalCompressed += outcome.compressedBytes;
 				}
-				up.start();
+			} catch (err) {
+				output.push(file);
+			}
+		}
+
+		if (compressedCount > 0 && totalOriginal > 0) {
+			const pct = Math.round(((totalOriginal - totalCompressed) / totalOriginal) * 100);
+			showToast(
+				`Crimp: Saved ${pct}% (${formatBytes(totalOriginal)} → ${formatBytes(totalCompressed)})`,
+				TOAST_AUTO_HIDE_MS
+			);
+		} else {
+			hideToast();
+		}
+
+		return output;
+	}
+
+	function buildDataTransfer(files, Win) {
+		const DT = (Win && Win.DataTransfer) || window.DataTransfer;
+		const dt = new DT();
+		for (const file of files) {
+			dt.items.add(file);
+		}
+		return dt;
+	}
+
+	async function handleFileInputChange(e) {
+		const target = e.target;
+		if (!target || target.tagName !== 'INPUT' || target.type !== 'file') return;
+
+		if (target._crimpBypass) {
+			target._crimpBypass = false;
+			return;
+		}
+
+		const files = Array.from(target.files || []);
+		if (!files.some(isPdf)) return;
+
+		e.stopImmediatePropagation();
+
+		const doc = target.ownerDocument || document;
+		const Win = doc.defaultView || window;
+
+		try {
+			const processed = await processFiles(files);
+			const dt = buildDataTransfer(processed, Win);
+			target.files = dt.files;
+		} catch (err) {
+			hideToast();
+		}
+
+		target._crimpBypass = true;
+		if (target._valueTracker && typeof target._valueTracker.setValue === 'function') {
+			target._valueTracker.setValue('');
+		}
+		const EventCtor = (Win && Win.Event) || window.Event;
+		target.dispatchEvent(new EventCtor('change', { bubbles: true }));
+	}
+
+	async function handleFileDrop(e) {
+		if (e._crimpBypass) return;
+		const dtIn = e.dataTransfer;
+		if (!dtIn || !dtIn.files || !dtIn.files.length) return;
+
+		const files = Array.from(dtIn.files);
+		if (!files.some(isPdf)) return;
+
+		e.preventDefault();
+		e.stopImmediatePropagation();
+
+		const target = e.target;
+		if (!target) return;
+
+		const doc = target.ownerDocument || document;
+		const Win = doc.defaultView || window;
+		let dt = dtIn;
+
+		try {
+			const processed = await processFiles(files);
+			dt = buildDataTransfer(processed, Win);
+		} catch (err) {
+			hideToast();
+		}
+
+		const DragEventCtor = (Win && Win.DragEvent) || window.DragEvent;
+		const newEvent = new DragEventCtor('drop', {
+			bubbles: true,
+			cancelable: true,
+			dataTransfer: dt,
+		});
+		newEvent._crimpBypass = true;
+		target.dispatchEvent(newEvent);
+	}
+
+	function bindDocument(doc) {
+		if (!doc || doc._crimpBound) return;
+		doc._crimpBound = true;
+		doc.addEventListener('change', handleFileInputChange, true);
+		doc.addEventListener('drop', handleFileDrop, true);
+	}
+
+	function bindEditorIframe(iframe) {
+		if (!iframe || !iframe.matches || !iframe.matches('iframe[name="editor-canvas"]')) return;
+		try {
+			if (iframe.contentDocument) {
+				bindDocument(iframe.contentDocument);
+			}
+		} catch (err) {
+			// Ignore cross-origin iframes.
+		}
+		if (!iframe._crimpLoadBound) {
+			iframe._crimpLoadBound = true;
+			iframe.addEventListener('load', () => {
+				try {
+					if (iframe.contentDocument) {
+						bindDocument(iframe.contentDocument);
+					}
+				} catch (err) {
+					// Ignore cross-origin iframes.
+				}
 			});
-			return false;
+		}
+	}
+
+	function observeEditorIframes() {
+		document.querySelectorAll('iframe[name="editor-canvas"]').forEach(bindEditorIframe);
+
+		const root = document.body;
+		if (!root || typeof MutationObserver === 'undefined') return;
+
+		const observer = new MutationObserver((mutations) => {
+			for (const mutation of mutations) {
+				for (const node of mutation.addedNodes) {
+					if (!node || node.nodeType !== 1) continue;
+					if (node.matches('iframe[name="editor-canvas"]')) {
+						bindEditorIframe(node);
+					} else if (typeof node.querySelectorAll === 'function') {
+						node.querySelectorAll('iframe[name="editor-canvas"]').forEach(bindEditorIframe);
+					}
+				}
+			}
+		});
+		observer.observe(root, { childList: true, subtree: true });
+	}
+
+	function hookWpUploaderSuccess() {
+		const proto = window.wp && window.wp.Uploader && window.wp.Uploader.prototype;
+		if (!proto || typeof proto.success !== 'function' || proto.success.__crimpStatsHooked) return;
+
+		const originalSuccess = proto.success;
+		const wrappedSuccess = function (attachment) {
+			try {
+				if (attachment && typeof attachment.get === 'function') {
+					const id = attachment.get('id');
+					const filename = attachment.get('filename');
+					if (id && filename) {
+						sendStats(id, filename);
+					}
+				}
+			} catch (err) {
+				// Never interfere with WordPress uploader success handling.
+			}
+			return originalSuccess.apply(this, arguments);
+		};
+		wrappedSuccess.__crimpStatsHooked = true;
+		proto.success = wrappedSuccess;
+	}
+
+	function attachPluploadStats(uploader) {
+		if (!uploader || uploader.__crimpStatsAttached || typeof uploader.bind !== 'function') return;
+		uploader.__crimpStatsAttached = true;
+		uploader.bind('FileUploaded', (up, file, res) => {
+			try {
+				const raw = res && typeof res.response === 'string' ? res.response.trim() : '';
+				if (/^\d+$/.test(raw) && file && file.name) {
+					sendStats(parseInt(raw, 10), file.name);
+				}
+			} catch (err) {
+				// Ignore parse errors on non-numeric responses.
+			}
 		});
 	}
 
-	function wrapWpUploader() {
-		const prototype = window.wp && window.wp.Uploader && window.wp.Uploader.prototype;
-		if (!prototype || typeof prototype.init !== 'function' || prototype.init.__crimpWrapped) return;
+	function hookPluploadStats() {
+		if (window.uploader) {
+			attachPluploadStats(window.uploader);
+		}
+		const proto = window.plupload && window.plupload.Uploader && window.plupload.Uploader.prototype;
+		if (!proto || typeof proto.init !== 'function' || proto.init.__crimpStatsHooked) return;
 
-		const originalInit = prototype.init;
+		const originalInit = proto.init;
 		const wrappedInit = function () {
 			const result = originalInit.apply(this, arguments);
-			attachPlupload(this.uploader);
+			attachPluploadStats(this);
 			return result;
 		};
-		wrappedInit.__crimpWrapped = true;
-		prototype.init = wrappedInit;
+		wrappedInit.__crimpStatsHooked = true;
+		proto.init = wrappedInit;
 	}
 
-	function wrapPlupload() {
-		const prototype = window.plupload && window.plupload.Uploader && window.plupload.Uploader.prototype;
-		if (!prototype || typeof prototype.init !== 'function' || prototype.init.__crimpWrapped) return;
+	function isMediaPostRequest(options) {
+		if (!options) return false;
+		const method = typeof options.method === 'string' ? options.method.toUpperCase() : 'GET';
+		if (method !== 'POST') return false;
+		const target = typeof options.path === 'string'
+			? options.path
+			: (typeof options.url === 'string' ? options.url : '');
+		return /(?:^|\/)wp\/v2\/media(?:\/?(?:[?&].*)?)?$/.test(target);
+	}
 
-		const originalInit = prototype.init;
-		const wrappedInit = function () {
-			const result = originalInit.apply(this, arguments);
-			attachPlupload(this);
+	function hookApiFetchStats() {
+		const apiFetch = window.wp && window.wp.apiFetch;
+		if (!apiFetch || typeof apiFetch.use !== 'function' || apiFetch.__crimpStatsHooked) return;
+		apiFetch.__crimpStatsHooked = true;
+
+		apiFetch.use((options, next) => {
+			const result = next(options);
+			if (isMediaPostRequest(options) && result && typeof result.then === 'function') {
+				result.then((response) => {
+					if (response && response.id) {
+						const filename =
+							response.source_url ||
+							(response.media_details && response.media_details.file) ||
+							response.slug ||
+							'';
+						if (filename) {
+							sendStats(response.id, filename);
+						}
+					}
+				}).catch(() => {});
+			}
 			return result;
-		};
-		wrappedInit.__crimpWrapped = true;
-		prototype.init = wrappedInit;
+		});
 	}
 
-	function initialize() {
-		if (!settings.autoCompress) return;
-		wrapMediaUtils();
-		wrapPlupload();
-		wrapWpUploader();
-		// Some screens instantiate their uploaders after this script has run.
-		window.setTimeout(() => {
-			wrapPlupload();
-			wrapWpUploader();
-		}, 0);
+	function installStatsHooks() {
+		hookWpUploaderSuccess();
+		hookPluploadStats();
+		hookApiFetchStats();
+	}
+
+	function init() {
+		bindDocument(document);
+		observeEditorIframes();
+		installStatsHooks();
+		if (window.jQuery) {
+			window.jQuery(installStatsHooks);
+		}
+		window.setTimeout(installStatsHooks, 0);
 	}
 
 	if (document.readyState === 'loading') {
-		document.addEventListener('DOMContentLoaded', initialize, { once: true });
+		document.addEventListener('DOMContentLoaded', init, { once: true });
 	} else {
-		initialize();
+		init();
 	}
 
 	window.addEventListener('pagehide', () => {
 		activeWorkers.forEach(terminateWorker);
 		activeWorkers.clear();
+		hideToast();
 	});
 })();

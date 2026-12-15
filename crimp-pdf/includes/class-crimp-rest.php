@@ -47,6 +47,38 @@ class Crimp_REST {
 				),
 			)
 		);
+
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/mark-optimal/(?P<id>\d+)',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'crimp_mark_optimal_pdf' ),
+				'permission_callback' => array( $this, 'crimp_check_permissions' ),
+				'args'                => array(
+					'id' => array(
+						'required'          => true,
+						'sanitize_callback' => 'absint',
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/stats/(?P<id>\d+)',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'crimp_record_stats' ),
+				'permission_callback' => array( $this, 'crimp_check_permissions' ),
+				'args'                => array(
+					'id' => array(
+						'required'          => true,
+						'sanitize_callback' => 'absint',
+					),
+				),
+			)
+		);
 	}
 
 	/** Require a REST nonce and both attachment capabilities. */
@@ -83,7 +115,12 @@ class Crimp_REST {
 			return $this->crimp_error( 'crimp_attachment_not_pdf', __( 'Only PDF attachments can be replaced.', 'crimp-pdf' ), 400 );
 		}
 
-		$paths = $this->crimp_resolve_target( $attachment_id );
+		$filesystem = $this->crimp_get_filesystem();
+		if ( is_wp_error( $filesystem ) ) {
+			return $filesystem;
+		}
+
+		$paths = $this->crimp_resolve_target( $attachment_id, $filesystem );
 		if ( is_wp_error( $paths ) ) {
 			return $paths;
 		}
@@ -108,7 +145,7 @@ class Crimp_REST {
 			return $this->crimp_error( 'crimp_not_smaller', __( 'The replacement must save at least 5% of the original file size.', 'crimp-pdf' ), 400 );
 		}
 
-		$temp_path = $this->crimp_write_temp_file( $directory, $body, $paths['permissions'] );
+		$temp_path = $this->crimp_write_temp_file( $filesystem, $directory, $body, $paths['permissions'] );
 		if ( is_wp_error( $temp_path ) ) {
 			return $temp_path;
 		}
@@ -130,14 +167,14 @@ class Crimp_REST {
 				$this->crimp_remove_file( $temp_path );
 				return $this->crimp_error( 'crimp_backup_exists', __( 'A backup already exists for this PDF. Remove it before replacing the file again.', 'crimp-pdf' ), 409 );
 			}
-			$backup_created = $this->crimp_create_backup( $target_path, $backup_path, $directory, $paths['permissions'] );
+			$backup_created = $this->crimp_create_backup( $filesystem, $target_path, $backup_path, $directory, $paths['permissions'] );
 			if ( is_wp_error( $backup_created ) ) {
 				$this->crimp_remove_file( $temp_path );
 				return $backup_created;
 			}
 		}
 
-		if ( ! @rename( $temp_path, $target_path ) ) {
+		if ( ! $filesystem->move( $temp_path, $target_path, true ) ) {
 			$this->crimp_remove_file( $temp_path );
 			if ( $backup_created ) {
 				$this->crimp_remove_file( $backup_path );
@@ -184,7 +221,12 @@ class Crimp_REST {
 			return $this->crimp_error( 'crimp_attachment_not_pdf', __( 'Only PDF attachments can be restored.', 'crimp-pdf' ), 400 );
 		}
 
-		$paths = $this->crimp_resolve_target( $attachment_id );
+		$filesystem = $this->crimp_get_filesystem();
+		if ( is_wp_error( $filesystem ) ) {
+			return $filesystem;
+		}
+
+		$paths = $this->crimp_resolve_target( $attachment_id, $filesystem );
 		if ( is_wp_error( $paths ) ) {
 			return $paths;
 		}
@@ -204,7 +246,7 @@ class Crimp_REST {
 			return $this->crimp_error( 'crimp_invalid_pdf_type', __( 'The backup file did not pass WordPress PDF validation.', 'crimp-pdf' ), 400 );
 		}
 
-		if ( ! @rename( $backup_path, $target_path ) ) {
+		if ( ! $filesystem->move( $backup_path, $target_path, true ) ) {
 			return $this->crimp_error( 'crimp_restore_failed', __( 'The original PDF could not be restored.', 'crimp-pdf' ), 500 );
 		}
 
@@ -230,8 +272,125 @@ class Crimp_REST {
 		);
 	}
 
+	/** Record that an attachment was checked and left unchanged as already optimal or protected. */
+	public function crimp_mark_optimal_pdf( $request ) {
+		$attachment_id = absint( $request['id'] );
+		$attachment    = get_post( $attachment_id );
+		if ( ! $attachment || 'attachment' !== $attachment->post_type ) {
+			return $this->crimp_error( 'crimp_attachment_not_found', __( 'The requested media file was not found.', 'crimp-pdf' ), 404 );
+		}
+		if ( 'application/pdf' !== get_post_mime_type( $attachment_id ) ) {
+			return $this->crimp_error( 'crimp_attachment_not_pdf', __( 'Only PDF attachments can be updated.', 'crimp-pdf' ), 400 );
+		}
+
+		$existing = get_post_meta( $attachment_id, '_crimp_stats', true );
+		if ( is_array( $existing ) && isset( $existing['compressed_bytes'] ) ) {
+			return rest_ensure_response(
+				array(
+					'id'     => $attachment_id,
+					'status' => 'optimized',
+				)
+			);
+		}
+
+		$preset = $this->crimp_request_preset( $request );
+		if ( ! in_array( $preset, array( 'light', 'balanced', 'strong' ), true ) ) {
+			$preset = 'balanced';
+		}
+
+		$payload         = json_decode( (string) $request->get_body(), true );
+		$detail          = is_array( $payload ) && isset( $payload['detail'] ) && is_string( $payload['detail'] )
+			? sanitize_key( $payload['detail'] )
+			: 'already_optimal';
+		$allowed_details = array( 'already_optimal', 'no_supported_changes', 'below_savings_threshold', 'skipped_protected' );
+		if ( ! in_array( $detail, $allowed_details, true ) ) {
+			$detail = 'already_optimal';
+		}
+
+		update_post_meta(
+			$attachment_id,
+			'_crimp_stats',
+			array(
+				'status'    => 'optimal',
+				'detail'    => $detail,
+				'preset'    => $preset,
+				'timestamp' => current_time( 'mysql', true ),
+			)
+		);
+
+		return rest_ensure_response(
+			array(
+				'id'     => $attachment_id,
+				'status' => 'optimal',
+				'detail' => $detail,
+				'preset' => $preset,
+			)
+		);
+	}
+
+	/** Record compression stats for an attachment compressed in the browser before upload. */
+	public function crimp_record_stats( $request ) {
+		$attachment_id = absint( $request['id'] );
+		$attachment    = get_post( $attachment_id );
+		if ( ! $attachment || 'attachment' !== $attachment->post_type ) {
+			return $this->crimp_error( 'crimp_attachment_not_found', __( 'The requested media file was not found.', 'crimp-pdf' ), 404 );
+		}
+		if ( 'application/pdf' !== get_post_mime_type( $attachment_id ) ) {
+			return $this->crimp_error( 'crimp_attachment_not_pdf', __( 'Only PDF attachments can be updated.', 'crimp-pdf' ), 400 );
+		}
+
+		$original_bytes   = absint( $request->get_param( 'original_bytes' ) );
+		$compressed_bytes = absint( $request->get_param( 'compressed_bytes' ) );
+		$raw_preset       = $request->get_param( 'preset' );
+		$preset           = is_string( $raw_preset ) ? sanitize_key( $raw_preset ) : '';
+
+		if ( ! in_array( $preset, array( 'light', 'balanced', 'strong' ), true ) ) {
+			return $this->crimp_error( 'crimp_invalid_preset', __( 'A valid compression preset is required.', 'crimp-pdf' ), 400 );
+		}
+		if ( $compressed_bytes < 1 || $original_bytes <= $compressed_bytes ) {
+			return $this->crimp_error( 'crimp_invalid_stats', __( 'Original size must be greater than compressed size.', 'crimp-pdf' ), 400 );
+		}
+
+		$stats = array(
+			'original_bytes'   => $original_bytes,
+			'compressed_bytes' => $compressed_bytes,
+			'preset'           => $preset,
+			'timestamp'        => current_time( 'mysql', true ),
+		);
+		update_post_meta( $attachment_id, '_crimp_stats', $stats );
+
+		return rest_ensure_response(
+			array(
+				'id'              => $attachment_id,
+				'status'          => 'recorded',
+				'originalBytes'   => $original_bytes,
+				'compressedBytes' => $compressed_bytes,
+				'preset'          => $preset,
+			)
+		);
+	}
+
+	/** Initialize the WordPress filesystem abstraction for REST requests. */
+	private function crimp_get_filesystem() {
+		global $wp_filesystem;
+		if ( ! function_exists( 'WP_Filesystem' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/file.php';
+		}
+		if ( ! $wp_filesystem ) {
+			WP_Filesystem();
+		}
+		if ( ! $wp_filesystem instanceof WP_Filesystem_Base ) {
+			return $this->crimp_error(
+				'crimp_filesystem_unavailable',
+				__( 'The WordPress filesystem is unavailable.', 'crimp-pdf' ),
+				500
+			);
+		}
+		return $wp_filesystem;
+	}
+
 	/** Resolve the attachment file without accepting any client-supplied path. */
-	private function crimp_resolve_target( $attachment_id ) {
+	private function crimp_resolve_target( $attachment_id, $filesystem ) {
 		$uploads = wp_upload_dir( null, false );
 		if ( ! empty( $uploads['error'] ) || empty( $uploads['basedir'] ) ) {
 			return $this->crimp_error( 'crimp_uploads_unavailable', __( 'The uploads directory is unavailable.', 'crimp-pdf' ), 500 );
@@ -244,7 +403,7 @@ class Crimp_REST {
 		}
 
 		$target_real = realpath( $stored_path );
-		if ( false === $target_real || ! is_file( $target_real ) || ! is_readable( $target_real ) || ! is_writable( $target_real ) ) {
+		if ( false === $target_real || ! is_file( $target_real ) || ! is_readable( $target_real ) || ! $filesystem->is_writable( $target_real ) ) {
 			return $this->crimp_error( 'crimp_invalid_target', __( 'The media file is not available for replacement.', 'crimp-pdf' ), 403 );
 		}
 
@@ -260,7 +419,7 @@ class Crimp_REST {
 		}
 
 		$directory = realpath( dirname( $target_real ) );
-		if ( false === $directory || $directory !== dirname( $target_real ) || ! is_writable( $directory ) ) {
+		if ( false === $directory || $directory !== dirname( $target_real ) || ! $filesystem->is_writable( $directory ) ) {
 			return $this->crimp_error( 'crimp_invalid_target', __( 'The media directory is not available for replacement.', 'crimp-pdf' ), 403 );
 		}
 
@@ -272,8 +431,8 @@ class Crimp_REST {
 		);
 	}
 
-	/** Write complete bytes to a same-directory temp file and flush it. */
-	private function crimp_write_temp_file( $directory, $bytes, $permissions ) {
+	/** Write complete bytes to a same-directory temp file via WP_Filesystem. */
+	private function crimp_write_temp_file( $filesystem, $directory, $bytes, $permissions ) {
 		$temp_path = @tempnam( $directory, self::TEMP_PREFIX );
 		if ( false === $temp_path || realpath( dirname( $temp_path ) ) !== $directory ) {
 			if ( is_string( $temp_path ) ) {
@@ -282,28 +441,9 @@ class Crimp_REST {
 			return $this->crimp_error( 'crimp_temp_unavailable', __( 'A temporary file could not be created beside the PDF.', 'crimp-pdf' ), 500 );
 		}
 
-		$handle = @fopen( $temp_path, 'wb' );
-		if ( false === $handle ) {
-			$this->crimp_remove_file( $temp_path );
-			return $this->crimp_error( 'crimp_temp_unavailable', __( 'The replacement could not be staged safely.', 'crimp-pdf' ), 500 );
-		}
-
-		$length  = strlen( $bytes );
-		$written = 0;
-		while ( $written < $length ) {
-			$count = @fwrite( $handle, substr( $bytes, $written ) );
-			if ( false === $count || 0 === $count ) {
-				$written = -1;
-				break;
-			}
-			$written += $count;
-		}
-		$flushed = ( -1 !== $written ) && @fflush( $handle );
-		if ( $flushed && function_exists( 'fsync' ) ) {
-			$flushed = @fsync( $handle );
-		}
-		$closed = @fclose( $handle );
-		if ( ! $flushed || ! $closed || $length !== @filesize( $temp_path ) || ! @chmod( $temp_path, $permissions ) ) {
+		$written = $filesystem->put_contents( $temp_path, $bytes, $permissions );
+		clearstatcache( true, $temp_path );
+		if ( ! $written || strlen( $bytes ) !== @filesize( $temp_path ) ) {
 			$this->crimp_remove_file( $temp_path );
 			return $this->crimp_error( 'crimp_temp_write_failed', __( 'The replacement file could not be written safely.', 'crimp-pdf' ), 500 );
 		}
@@ -311,8 +451,8 @@ class Crimp_REST {
 		return $temp_path;
 	}
 
-	/** Create a complete backup through a temporary file and same-directory rename. */
-	private function crimp_create_backup( $target_path, $backup_path, $directory, $permissions ) {
+	/** Create a complete backup through a temporary file and same-directory move. */
+	private function crimp_create_backup( $filesystem, $target_path, $backup_path, $directory, $permissions ) {
 		$backup_temp = @tempnam( $directory, self::TEMP_PREFIX );
 		if ( false === $backup_temp || realpath( dirname( $backup_temp ) ) !== $directory ) {
 			if ( is_string( $backup_temp ) ) {
@@ -322,9 +462,10 @@ class Crimp_REST {
 		}
 
 		$source_size = filesize( $target_path );
-		$copied      = @copy( $target_path, $backup_temp );
+		$copied      = $filesystem->copy( $target_path, $backup_temp, true, $permissions );
+		clearstatcache( true, $backup_temp );
 		$backup_size = @filesize( $backup_temp );
-		if ( ! $copied || false === $source_size || $source_size !== $backup_size || ! @chmod( $backup_temp, $permissions ) || ! @rename( $backup_temp, $backup_path ) ) {
+		if ( ! $copied || false === $source_size || $source_size !== $backup_size || ! $filesystem->move( $backup_temp, $backup_path, true ) ) {
 			$this->crimp_remove_file( $backup_temp );
 			return $this->crimp_error( 'crimp_backup_failed', __( 'The original PDF backup could not be completed.', 'crimp-pdf' ), 500 );
 		}
@@ -352,7 +493,7 @@ class Crimp_REST {
 
 	private function crimp_remove_file( $path ) {
 		if ( is_string( $path ) && ( file_exists( $path ) || is_link( $path ) ) ) {
-			@unlink( $path );
+			wp_delete_file( $path );
 		}
 	}
 

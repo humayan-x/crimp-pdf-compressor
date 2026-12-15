@@ -4,7 +4,7 @@
 
 	const config = window.crimpPdfConfig || {};
 	const settings = config.settings || {};
-	const TIMEOUT_MS = 60_000;
+	const TIMEOUT_MS = 180_000;
 	const MIN_SAVING = 0.05;
 	const items = Array.isArray(config.items) ? config.items : [];
 	let worker = null;
@@ -27,8 +27,10 @@
 		progress: document.getElementById('crimp-bulk-progress'),
 		message: document.getElementById('crimp-bulk-message'),
 		saved: document.getElementById('crimp-bulk-saved'),
+		totalSaved: document.getElementById('crimp-total-saved'),
 		selectAll: document.getElementById('crimp-select-all'),
 	};
+	const activePreviewUrls = new Set();
 
 	function formatBytes(bytes) {
 		if (bytes < 1024) return `${bytes} B`;
@@ -67,6 +69,10 @@
 	function setSavedTotal(bytes) {
 		savedBytesTotal += bytes;
 		if (controls.saved) controls.saved.textContent = formatBytes(savedBytesTotal);
+		if (controls.totalSaved) {
+			const baseBytes = Number(controls.totalSaved.dataset.crimpBaseBytes) || 0;
+			controls.totalSaved.textContent = formatBytes(baseBytes + savedBytesTotal);
+		}
 	}
 
 	function terminateWorker() {
@@ -89,7 +95,13 @@
 			let settled = false;
 			let activeWorker;
 			const requestId = `crimp-bulk-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-			const timer = window.setTimeout(() => finish(new Error('Compression timed out.')), TIMEOUT_MS);
+			let timer = window.setTimeout(() => finish(new Error('Compression timed out.')), TIMEOUT_MS);
+
+			function resetTimer() {
+				if (settled) return;
+				window.clearTimeout(timer);
+				timer = window.setTimeout(() => finish(new Error('Compression timed out.')), TIMEOUT_MS);
+			}
 
 			function finish(error, result) {
 				if (settled) return;
@@ -122,6 +134,7 @@
 				const message = event.data;
 				if (!message || message.id !== requestId) return;
 				if (message.type === 'progress') {
+					resetTimer();
 					setMessage(`Compressing ${file.name} locally…`);
 				} else if (message.type === 'error') {
 					finish(new Error(message.error && message.error.message ? message.error.message : 'Compression failed.'));
@@ -173,6 +186,24 @@
 		return 'No meaningful savings; unchanged';
 	}
 
+	async function markOptimal(item, detail) {
+		if (!config.restUrl || !config.nonce || !item || !item.id) return;
+		try {
+			await fetch(`${config.restUrl}mark-optimal/${item.id}`, {
+				method: 'POST',
+				credentials: 'same-origin',
+				headers: {
+					'Content-Type': 'application/json',
+					'X-WP-Nonce': config.nonce,
+					'X-Crimp-Preset': settings.preset || 'balanced',
+				},
+				body: JSON.stringify({ detail: detail || 'already_optimal' }),
+			});
+		} catch (error) {
+			// Best-effort status persistence; ignore network errors.
+		}
+	}
+
 	async function processItem(item, row) {
 		if (!item.url || typeof Worker === 'undefined' || !config.workerUrl) {
 			setItemStatus(item, 'Could not start local compression; unchanged');
@@ -184,9 +215,14 @@
 		setMessage(`Loading ${item.name}…`);
 		currentAbort = new AbortController();
 		const fetchTimer = window.setTimeout(() => currentAbort && currentAbort.abort(), TIMEOUT_MS);
+		const fetchUrl = `${item.url}${item.url.includes('?') ? '&' : '?'}crimp_cb=${Date.now()}`;
 		let response;
 		try {
-			response = await fetch(item.url, { credentials: 'same-origin', signal: currentAbort.signal });
+			response = await fetch(fetchUrl, {
+				credentials: 'same-origin',
+				cache: 'no-store',
+				signal: currentAbort.signal,
+			});
 		} catch (error) {
 			if (skipCurrent) {
 				setItemStatus(item, 'Skipped: unchanged');
@@ -257,6 +293,14 @@
 			const outcome = result.status === 'already_optimal' || result.status === 'skipped_protected'
 				? 'unchanged'
 				: result.status === 'compressed' && valid ? 'unchanged' : 'failed';
+			if (outcome === 'unchanged') {
+				const detail = result.status === 'skipped_protected'
+					? 'skipped_protected'
+					: result.status === 'compressed'
+						? 'below_savings_threshold'
+						: (result.detail || 'already_optimal');
+				await markOptimal(item, detail);
+			}
 			return { saved: 0, status: outcome };
 		}
 
@@ -392,6 +436,7 @@
 		setControls(true);
 		let done = 0;
 		let optimized = 0;
+		const minBytes = (Number(settings.minSizeKb) || 0) * 1024;
 		for (const item of queue) {
 			await waitIfPaused();
 			skipCurrent = false;
@@ -400,6 +445,13 @@
 				skipNext = false;
 				done += 1;
 				if (controls.progress) controls.progress.value = Math.round((done / queue.length) * 100);
+				continue;
+			}
+			if (minBytes > 0 && item.size > 0 && item.size < minBytes) {
+				setItemStatus(item, `Skipped (< ${settings.minSizeKb} KB)`);
+				done += 1;
+				if (controls.progress) controls.progress.value = Math.round((done / queue.length) * 100);
+				setMessage(`${done} of ${queue.length} PDFs processed; ${optimized} optimized.`);
 				continue;
 			}
 			const row = document.getElementById(`crimp-item-${item.id}`);
@@ -415,6 +467,8 @@
 				if (result.backupCreated && row) {
 					const singleBtn = row.querySelector('.crimp-item-actions .crimp-single-compress');
 					if (singleBtn) singleBtn.remove();
+					const previewBtn = row.querySelector('.crimp-item-actions .crimp-preview-btn');
+					if (previewBtn) previewBtn.remove();
 				}
 			}
 			done += 1;
@@ -486,6 +540,62 @@
 	});
 
 	document.addEventListener('click', async (event) => {
+		const button = event.target.closest('.crimp-preview-btn');
+		if (!button) return;
+		event.preventDefault();
+		if (running || busySingle) return;
+		const item = {
+			id: Number(button.dataset.crimpId),
+			name: button.dataset.crimpName,
+			url: button.dataset.crimpUrl,
+		};
+		if (!item.id || !item.url) return;
+
+		busySingle = true;
+		button.disabled = true;
+		button.textContent = 'Previewing…';
+		setItemStatus(item, 'Compressing preview…');
+		try {
+			const response = await fetch(item.url, { credentials: 'same-origin' });
+			if (!response.ok) {
+				throw new Error(`Could not fetch PDF (HTTP ${response.status}).`);
+			}
+			const originalBytes = await response.arrayBuffer();
+			const result = await compress(originalBytes);
+			if (result.status !== 'compressed' || !(result.output instanceof ArrayBuffer) || result.outputBytes < 1) {
+				setItemStatus(item, fallbackStatus(result, originalBytes.byteLength));
+				return;
+			}
+			if (result.outputBytes >= originalBytes.byteLength * (1 - MIN_SAVING)) {
+				setItemStatus(item, candidateSavingsStatus(originalBytes.byteLength, result.outputBytes));
+				return;
+			}
+			const saved = originalBytes.byteLength - result.outputBytes;
+			const pct = Math.round((saved / originalBytes.byteLength) * 100);
+			const blob = new Blob([result.output], { type: 'application/pdf' });
+			const blobUrl = URL.createObjectURL(blob);
+			activePreviewUrls.add(blobUrl);
+			window.setTimeout(() => {
+				URL.revokeObjectURL(blobUrl);
+				activePreviewUrls.delete(blobUrl);
+			}, 60_000);
+			window.open(blobUrl, '_blank', 'noopener');
+			setItemStatus(
+				item,
+				`Preview: ${formatBytes(originalBytes.byteLength)} → ${formatBytes(result.outputBytes)} (${pct}% saved)`
+			);
+		} catch (error) {
+			const message = error instanceof Error ? error.message : 'Preview failed.';
+			setItemStatus(item, message);
+		} finally {
+			terminateWorker();
+			button.disabled = false;
+			button.textContent = 'Preview';
+			busySingle = false;
+		}
+	});
+
+	document.addEventListener('click', async (event) => {
 		const button = event.target.closest('.crimp-single-compress');
 		if (!button) return;
 		event.preventDefault();
@@ -533,6 +643,8 @@
 			const checkbox = row && row.querySelector('.crimp-item-select');
 			if (checkbox) checkbox.checked = false;
 			if (result.backupCreated) {
+				const previewBtn = row && row.querySelector('.crimp-item-actions .crimp-preview-btn');
+				if (previewBtn) previewBtn.remove();
 				button.remove();
 			} else {
 				button.disabled = false;
@@ -541,6 +653,14 @@
 			updateReadyCount();
 			syncSelectionControls();
 		} else {
+			if (result.status === 'unchanged' && isBulkRow) {
+				const itemObj = items.find((entry) => entry.id === item.id);
+				if (itemObj) itemObj.eligible = false;
+				const checkbox = row && row.querySelector('.crimp-item-select');
+				if (checkbox) checkbox.checked = false;
+				updateReadyCount();
+				syncSelectionControls();
+			}
 			button.disabled = false;
 			button.textContent = result.status === 'optimized'
 				? 'Compressed'
@@ -590,15 +710,28 @@
 				setItemStatus({ id }, 'Not optimized', '-');
 				const itemObj = items.find((entry) => entry.id === id);
 				const actionsCell = bulkRow.querySelector('.crimp-item-actions');
-				if (actionsCell && itemObj && itemObj.url && !actionsCell.querySelector('.crimp-single-compress')) {
-					const compressBtn = document.createElement('button');
-					compressBtn.type = 'button';
-					compressBtn.className = 'button button-small crimp-single-compress';
-					compressBtn.dataset.crimpId = String(id);
-					compressBtn.dataset.crimpName = itemObj.name || '';
-					compressBtn.dataset.crimpUrl = itemObj.url;
-					compressBtn.textContent = 'Compress';
-					actionsCell.appendChild(compressBtn);
+				if (actionsCell && itemObj && itemObj.url) {
+					if (!actionsCell.querySelector('.crimp-preview-btn')) {
+						const previewBtn = document.createElement('button');
+						previewBtn.type = 'button';
+						previewBtn.className = 'button button-small crimp-preview-btn';
+						previewBtn.dataset.crimpId = String(id);
+						previewBtn.dataset.crimpName = itemObj.name || '';
+						previewBtn.dataset.crimpUrl = itemObj.url;
+						previewBtn.textContent = 'Preview';
+						actionsCell.appendChild(previewBtn);
+						actionsCell.appendChild(document.createTextNode(' '));
+					}
+					if (!actionsCell.querySelector('.crimp-single-compress')) {
+						const compressBtn = document.createElement('button');
+						compressBtn.type = 'button';
+						compressBtn.className = 'button button-small crimp-single-compress';
+						compressBtn.dataset.crimpId = String(id);
+						compressBtn.dataset.crimpName = itemObj.name || '';
+						compressBtn.dataset.crimpUrl = itemObj.url;
+						compressBtn.textContent = 'Compress';
+						actionsCell.appendChild(compressBtn);
+					}
 				}
 				button.remove();
 				if (itemObj) {
@@ -648,5 +781,22 @@
 		}
 	});
 
-	window.addEventListener('pagehide', terminateWorker);
+	document.querySelectorAll('.crimp-admin .notice.is-dismissible').forEach((notice) => {
+		if (notice.querySelector('.notice-dismiss')) return;
+		const btn = document.createElement('button');
+		btn.type = 'button';
+		btn.className = 'notice-dismiss';
+		const sr = document.createElement('span');
+		sr.className = 'screen-reader-text';
+		sr.textContent = 'Dismiss this notice.';
+		btn.appendChild(sr);
+		btn.addEventListener('click', () => notice.remove());
+		notice.appendChild(btn);
+	});
+
+	window.addEventListener('pagehide', () => {
+		terminateWorker();
+		activePreviewUrls.forEach((url) => URL.revokeObjectURL(url));
+		activePreviewUrls.clear();
+	});
 })();

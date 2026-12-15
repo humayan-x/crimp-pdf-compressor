@@ -14,6 +14,51 @@ class Crimp_Media_Admin {
 		add_filter( 'attachment_fields_to_edit', array( $this, 'crimp_add_attachment_modal_action' ), 10, 2 );
 		add_action( 'admin_post_crimp_delete_backups', array( $this, 'crimp_delete_backups' ) );
 		add_action( 'add_attachment', array( $this, 'crimp_record_upload_stats' ) );
+		add_action( 'restrict_manage_posts', array( $this, 'crimp_add_media_filter' ), 10, 2 );
+		add_action( 'pre_get_posts', array( $this, 'crimp_filter_unoptimized_pdfs' ) );
+	}
+
+	/** Render a Crimp optimization filter dropdown in Media Library list view. */
+	public function crimp_add_media_filter( $post_type, $which ) {
+		if ( 'upload.php' !== $GLOBALS['pagenow'] || 'attachment' !== $post_type || 'bar' !== $which ) {
+			return;
+		}
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only Media Library list filter.
+		$selected = isset( $_GET['crimp_filter'] ) && is_string( $_GET['crimp_filter'] ) ? sanitize_key( wp_unslash( $_GET['crimp_filter'] ) ) : '';
+		?>
+		<label for="crimp-media-filter" class="screen-reader-text"><?php echo esc_html__( 'Filter by Crimp optimization status', 'crimp-pdf' ); ?></label>
+		<select name="crimp_filter" id="crimp-media-filter">
+			<option value="" <?php selected( $selected, '' ); ?>><?php echo esc_html__( 'All Crimp statuses', 'crimp-pdf' ); ?></option>
+			<option value="unoptimized" <?php selected( $selected, 'unoptimized' ); ?>><?php echo esc_html__( 'Unoptimized PDFs', 'crimp-pdf' ); ?></option>
+			<option value="optimized" <?php selected( $selected, 'optimized' ); ?>><?php echo esc_html__( 'Optimized PDFs', 'crimp-pdf' ); ?></option>
+		</select>
+		<?php
+	}
+
+	/** Filter Media Library list view queries by Crimp optimization status. */
+	public function crimp_filter_unoptimized_pdfs( $query ) {
+		if ( ! is_admin() || ! $query->is_main_query() ) {
+			return;
+		}
+		if ( 'upload.php' !== $GLOBALS['pagenow'] || 'attachment' !== $query->get( 'post_type' ) ) {
+			return;
+		}
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only Media Library list filter.
+		$filter = isset( $_GET['crimp_filter'] ) && is_string( $_GET['crimp_filter'] ) ? sanitize_key( wp_unslash( $_GET['crimp_filter'] ) ) : '';
+		if ( ! in_array( $filter, array( 'unoptimized', 'optimized' ), true ) ) {
+			return;
+		}
+
+		$query->set( 'post_mime_type', 'application/pdf' );
+		$meta_query = $query->get( 'meta_query' );
+		if ( ! is_array( $meta_query ) ) {
+			$meta_query = array();
+		}
+		$meta_query[] = array(
+			'key'     => '_crimp_stats',
+			'compare' => 'unoptimized' === $filter ? 'NOT EXISTS' : 'EXISTS',
+		);
+		$query->set( 'meta_query', $meta_query );
 	}
 
 	/** Persist Crimp stats when a PDF was compressed locally before upload. */
@@ -104,9 +149,10 @@ class Crimp_Media_Admin {
 			return '';
 		}
 
-		$stats      = get_post_meta( $attachment_id, '_crimp_stats', true );
-		$has_backup = is_file( $file . '.orig.pdf' ) && ! is_link( $file . '.orig.pdf' );
-		$optimized  = is_array( $stats ) && isset( $stats['original_bytes'], $stats['compressed_bytes'] );
+		$stats          = get_post_meta( $attachment_id, '_crimp_stats', true );
+		$has_backup     = is_file( $file . '.orig.pdf' ) && ! is_link( $file . '.orig.pdf' );
+		$optimized      = is_array( $stats ) && isset( $stats['original_bytes'], $stats['compressed_bytes'] );
+		$marked_optimal = self::crimp_is_marked_optimal( $stats );
 
 		if ( $optimized ) {
 			$orig  = (int) $stats['original_bytes'];
@@ -115,7 +161,14 @@ class Crimp_Media_Admin {
 			$ratio = $orig > 0 ? (int) round( 100 * $saved / $orig ) : 0;
 			$html  = sprintf(
 				'<span class="crimp-media-summary">%s</span>',
-				esc_html( sprintf( __( 'Optimized: %1$s (%2$d%%)', 'crimp-pdf' ), size_format( $saved ), $ratio ) )
+				esc_html(
+					sprintf(
+						/* translators: 1: formatted byte savings, 2: percentage saved. */
+						__( 'Optimized: %1$s (%2$d%%)', 'crimp-pdf' ),
+						size_format( $saved ),
+						$ratio
+					)
+				)
 			);
 			if ( $has_backup ) {
 				$html .= sprintf(
@@ -130,12 +183,30 @@ class Crimp_Media_Admin {
 			return $html;
 		}
 
+		if ( $has_backup ) {
+			return sprintf(
+				'<button type="button" class="button button-small crimp-restore-btn" data-crimp-id="%1$d" data-crimp-name="%2$s" data-crimp-url="%3$s">%4$s</button><span class="crimp-single-status" aria-live="polite"> %5$s</span>',
+				(int) $attachment_id,
+				esc_attr( wp_basename( $file ) ),
+				esc_url( $url ),
+				esc_html__( 'Restore', 'crimp-pdf' ),
+				esc_html__( 'Backup kept.', 'crimp-pdf' )
+			);
+		}
+
+		$status_note = '';
+		if ( $marked_optimal ) {
+			$detail      = isset( $stats['detail'] ) && is_string( $stats['detail'] ) ? $stats['detail'] : '';
+			$status_note = ' ' . ( 'skipped_protected' === $detail ? __( 'Protected: unchanged', 'crimp-pdf' ) : __( 'Already optimal', 'crimp-pdf' ) );
+		}
+
 		return sprintf(
-			'<button type="button" class="button button-small crimp-single-compress" data-crimp-id="%1$d" data-crimp-name="%2$s" data-crimp-url="%3$s">%4$s</button><span class="crimp-single-status" aria-live="polite"></span>',
+			'<button type="button" class="button button-small crimp-single-compress" data-crimp-id="%1$d" data-crimp-name="%2$s" data-crimp-url="%3$s">%4$s</button><span class="crimp-single-status" aria-live="polite">%5$s</span>',
 			(int) $attachment_id,
 			esc_attr( wp_basename( $file ) ),
 			esc_url( $url ),
-			esc_html__( 'Compress PDF', 'crimp-pdf' )
+			esc_html__( 'Compress PDF', 'crimp-pdf' ),
+			esc_html( $status_note )
 		);
 	}
 
@@ -151,6 +222,7 @@ class Crimp_Media_Admin {
 			return $item['eligible'] && '' !== $item['url'];
 		} ) );
 		$backup_count = self::crimp_count_backups();
+		$total_saved  = self::crimp_calculate_total_saved();
 		?>
 		<div class="crimp-card crimp-library-card">
 			<div class="crimp-card-header">
@@ -174,6 +246,10 @@ class Crimp_Media_Admin {
 						<span class="crimp-stat-label"><?php echo esc_html__( 'Session savings', 'crimp-pdf' ); ?></span>
 						<strong class="crimp-stat-value" id="crimp-bulk-saved">0 B</strong>
 					</div>
+					<div class="crimp-stat-card">
+						<span class="crimp-stat-label"><?php echo esc_html__( 'Total saved on this site', 'crimp-pdf' ); ?></span>
+						<strong class="crimp-stat-value" id="crimp-total-saved" data-crimp-base-bytes="<?php echo esc_attr( (string) $total_saved ); ?>"><?php echo esc_html( $total_saved > 0 ? size_format( $total_saved ) : '0 B' ); ?></strong>
+					</div>
 				</div>
 
 				<div class="crimp-bulk-controls" id="crimp-bulk-controls">
@@ -185,14 +261,24 @@ class Crimp_Media_Admin {
 					</div>
 					<div class="crimp-progress-wrap">
 						<progress id="crimp-bulk-progress" max="100" value="0" aria-label="<?php echo esc_attr__( 'Bulk compression progress', 'crimp-pdf' ); ?>"></progress>
-						<span id="crimp-bulk-message" role="status" aria-live="polite"><?php echo esc_html__( 'Ready.', 'crimp-pdf' ); ?></span>
+						<span id="crimp-bulk-message" role="status" aria-live="polite"><?php echo esc_html__( 'Ready', 'crimp-pdf' ); ?></span>
 					</div>
 				</div>
 			</div>
 
 			<?php if ( $backup_count > 0 ) : ?>
-				<div class="notice notice-warning inline crimp-backup-notice">
-					<p><?php echo esc_html( sprintf( _n( '%d original PDF backup is stored beside its media file.', '%d original PDF backups are stored beside their media files.', $backup_count, 'crimp-pdf' ), $backup_count ) ); ?></p>
+				<div class="notice notice-warning inline is-dismissible crimp-backup-notice">
+					<p>
+						<?php
+						echo esc_html(
+							sprintf(
+								/* translators: %d: number of original PDF backup files. */
+								_n( '%d original PDF backup is stored beside its media file.', '%d original PDF backups are stored beside their media files.', $backup_count, 'crimp-pdf' ),
+								$backup_count
+							)
+						);
+						?>
+					</p>
 					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="crimp-backup-form">
 						<input type="hidden" name="action" value="crimp_delete_backups">
 						<?php wp_nonce_field( 'crimp_delete_backups' ); ?>
@@ -201,7 +287,7 @@ class Crimp_Media_Admin {
 				</div>
 			<?php endif; ?>
 
-			<div class="crimp-table-wrap">
+			<div class="crimp-table-wrap" tabindex="0" role="region" aria-label="<?php echo esc_attr__( 'PDF media library', 'crimp-pdf' ); ?>">
 				<table class="widefat striped crimp-pdf-table">
 					<thead><tr>
 						<td class="manage-column column-cb check-column">
@@ -220,16 +306,24 @@ class Crimp_Media_Admin {
 						<?php foreach ( $items as $item ) : ?>
 							<tr id="crimp-item-<?php echo esc_attr( $item['id'] ); ?>" data-crimp-id="<?php echo esc_attr( $item['id'] ); ?>">
 								<th scope="row" class="check-column">
-									<input type="checkbox" class="crimp-item-select" value="<?php echo esc_attr( $item['id'] ); ?>" aria-label="<?php echo esc_attr( sprintf( __( 'Select %s', 'crimp-pdf' ), $item['name'] ) ); ?>" <?php checked( $item['eligible'] ); ?>>
+									<?php
+									$select_label = sprintf(
+										/* translators: %s: PDF file name. */
+										__( 'Select %s', 'crimp-pdf' ),
+										$item['name']
+									);
+									?>
+									<input type="checkbox" class="crimp-item-select" value="<?php echo esc_attr( $item['id'] ); ?>" aria-label="<?php echo esc_attr( $select_label ); ?>" <?php checked( $item['eligible'] ); ?>>
 								</th>
-								<td class="crimp-item-name"><?php echo esc_html( $item['name'] ); ?></td>
-								<td class="crimp-current-size"><?php echo esc_html( size_format( $item['size'] ) ); ?></td>
-								<td class="crimp-item-status">
+								<td class="crimp-item-name" data-label="<?php echo esc_attr__( 'PDF', 'crimp-pdf' ); ?>"><?php echo esc_html( $item['name'] ); ?></td>
+								<td class="crimp-current-size" data-label="<?php echo esc_attr__( 'Current size', 'crimp-pdf' ); ?>"><?php echo esc_html( size_format( $item['size'] ) ); ?></td>
+								<td class="crimp-item-status" data-label="<?php echo esc_attr__( 'Status', 'crimp-pdf' ); ?>">
 									<span class="crimp-status-text"><?php echo esc_html( $item['status'] ); ?></span>
 								</td>
-								<td class="crimp-item-savings"><?php echo esc_html( $item['savings'] ); ?></td>
-								<td class="crimp-item-actions">
+								<td class="crimp-item-savings" data-label="<?php echo esc_attr__( 'Savings', 'crimp-pdf' ); ?>"><?php echo esc_html( $item['savings'] ); ?></td>
+								<td class="crimp-item-actions" data-label="<?php echo esc_attr__( 'Actions', 'crimp-pdf' ); ?>">
 									<?php if ( '' !== $item['url'] && ! $item['hasBackup'] ) : ?>
+										<button type="button" class="button button-small crimp-preview-btn" data-crimp-id="<?php echo esc_attr( $item['id'] ); ?>" data-crimp-name="<?php echo esc_attr( $item['name'] ); ?>" data-crimp-url="<?php echo esc_url( $item['url'] ); ?>"><?php echo esc_html__( 'Preview', 'crimp-pdf' ); ?></button>
 										<button type="button" class="button button-small crimp-single-compress" data-crimp-id="<?php echo esc_attr( $item['id'] ); ?>" data-crimp-name="<?php echo esc_attr( $item['name'] ); ?>" data-crimp-url="<?php echo esc_url( $item['url'] ); ?>"><?php echo esc_html__( 'Compress', 'crimp-pdf' ); ?></button>
 									<?php endif; ?>
 									<?php if ( $item['hasBackup'] ) : ?>
@@ -282,19 +376,46 @@ class Crimp_Media_Admin {
 		) );
 	}
 
+	private static function crimp_preset_rank( $preset ) {
+		$ranks = array(
+			'light'    => 1,
+			'balanced' => 2,
+			'strong'   => 3,
+		);
+		return isset( $ranks[ $preset ] ) ? $ranks[ $preset ] : 2;
+	}
+
+	private static function crimp_is_marked_optimal( $stats ) {
+		if ( ! is_array( $stats ) || isset( $stats['compressed_bytes'] ) || ! isset( $stats['status'] ) || 'optimal' !== $stats['status'] ) {
+			return false;
+		}
+		$detail = isset( $stats['detail'] ) && is_string( $stats['detail'] ) ? $stats['detail'] : '';
+		if ( 'skipped_protected' === $detail ) {
+			return true;
+		}
+		$stored_preset  = isset( $stats['preset'] ) && is_string( $stats['preset'] ) ? $stats['preset'] : 'balanced';
+		$settings       = class_exists( 'Crimp_Admin' ) ? Crimp_Admin::crimp_get_settings() : array();
+		$current_preset = isset( $settings['preset'] ) ? $settings['preset'] : 'balanced';
+		return self::crimp_preset_rank( $current_preset ) <= self::crimp_preset_rank( $stored_preset );
+	}
+
 	private static function crimp_item_data( $attachment ) {
-		$file       = get_attached_file( $attachment->ID );
-		$stats      = get_post_meta( $attachment->ID, '_crimp_stats', true );
-		$backup     = is_string( $file ) ? $file . '.orig.pdf' : '';
-		$has_backup = '' !== $backup && is_file( $backup ) && ! is_link( $backup );
-		$size       = is_string( $file ) && is_file( $file ) ? (int) filesize( $file ) : 0;
-		$optimized  = is_array( $stats ) && isset( $stats['compressed_bytes'] );
-		$status     = $optimized ? __( 'Optimized', 'crimp-pdf' ) : __( 'Not optimized', 'crimp-pdf' );
-		$savings    = '-';
+		$file           = get_attached_file( $attachment->ID );
+		$stats          = get_post_meta( $attachment->ID, '_crimp_stats', true );
+		$backup         = is_string( $file ) ? $file . '.orig.pdf' : '';
+		$has_backup     = '' !== $backup && is_file( $backup ) && ! is_link( $backup );
+		$size           = is_string( $file ) && is_file( $file ) ? (int) filesize( $file ) : 0;
+		$optimized      = is_array( $stats ) && isset( $stats['compressed_bytes'] );
+		$marked_optimal = self::crimp_is_marked_optimal( $stats );
+		$status         = $optimized ? __( 'Optimized', 'crimp-pdf' ) : __( 'Not optimized', 'crimp-pdf' );
+		$savings        = '-';
 		if ( $optimized && isset( $stats['original_bytes'], $stats['compressed_bytes'] ) ) {
 			$saved = max( 0, (int) $stats['original_bytes'] - (int) $stats['compressed_bytes'] );
 			$ratio = (int) $stats['original_bytes'] > 0 ? (int) round( 100 * $saved / (int) $stats['original_bytes'] ) : 0;
 			$savings = sprintf( '%1$s (%2$d%%)', size_format( $saved ), $ratio );
+		} elseif ( $marked_optimal ) {
+			$detail = isset( $stats['detail'] ) && is_string( $stats['detail'] ) ? $stats['detail'] : '';
+			$status = 'skipped_protected' === $detail ? __( 'Protected: unchanged', 'crimp-pdf' ) : __( 'Already optimal', 'crimp-pdf' );
 		}
 		if ( $has_backup ) {
 			$status = $optimized ? __( 'Optimized · backup kept', 'crimp-pdf' ) : __( 'Backup kept', 'crimp-pdf' );
@@ -307,9 +428,32 @@ class Crimp_Media_Admin {
 			'size'         => $size,
 			'status'       => $status,
 			'savings'      => $savings,
-			'eligible'     => ! $optimized && ! $has_backup && $size > 0 && is_string( $file ) && is_readable( $file ),
+			'eligible'     => ! $optimized && ! $marked_optimal && ! $has_backup && $size > 0 && is_string( $file ) && is_readable( $file ),
 			'hasBackup'    => $has_backup,
 		);
+	}
+
+	private static function crimp_calculate_total_saved() {
+		$ids = get_posts( array(
+			'post_type'      => 'attachment',
+			'post_status'    => 'inherit',
+			'post_mime_type' => 'application/pdf',
+			'posts_per_page' => -1,
+			'fields'         => 'ids',
+			'no_found_rows'  => true,
+			'meta_key'       => '_crimp_stats', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- Bounded to PDF attachments.
+		) );
+		if ( ! empty( $ids ) ) {
+			update_meta_cache( 'post', $ids );
+		}
+		$total = 0;
+		foreach ( $ids as $id ) {
+			$stats = get_post_meta( $id, '_crimp_stats', true );
+			if ( is_array( $stats ) && isset( $stats['original_bytes'], $stats['compressed_bytes'] ) ) {
+				$total += max( 0, (int) $stats['original_bytes'] - (int) $stats['compressed_bytes'] );
+			}
+		}
+		return $total;
 	}
 
 	private static function crimp_count_backups() {
@@ -363,7 +507,8 @@ class Crimp_Media_Admin {
 				++$failed;
 				continue;
 			}
-			if ( @unlink( $backup ) ) {
+			wp_delete_file( $backup );
+			if ( ! file_exists( $backup ) ) {
 				++$deleted;
 			} else {
 				++$failed;

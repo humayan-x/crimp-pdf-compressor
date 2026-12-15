@@ -22,6 +22,7 @@ class Crimp_Admin {
 			'auto_compress' => true,
 			'strip_meta'    => true,
 			'keep_backup'   => true,
+			'min_size_kb'   => 200,
 		);
 	}
 
@@ -45,11 +46,16 @@ class Crimp_Admin {
 			$preset = $defaults['preset'];
 		}
 
+		$min_size_kb = array_key_exists( 'min_size_kb', $settings )
+			? min( 10240, max( 0, absint( $settings['min_size_kb'] ) ) )
+			: $defaults['min_size_kb'];
+
 		return array(
 			'preset'        => $preset,
 			'auto_compress' => self::crimp_to_boolean( $settings, 'auto_compress', $defaults['auto_compress'] ),
 			'strip_meta'    => self::crimp_to_boolean( $settings, 'strip_meta', $defaults['strip_meta'] ),
 			'keep_backup'   => self::crimp_to_boolean( $settings, 'keep_backup', $defaults['keep_backup'] ),
+			'min_size_kb'   => $min_size_kb,
 		);
 	}
 
@@ -149,6 +155,10 @@ class Crimp_Admin {
 			}
 		}
 
+		if ( array_key_exists( 'min_size_kb', $input ) ) {
+			$updated['min_size_kb'] = min( 10240, max( 0, absint( $input['min_size_kb'] ) ) );
+		}
+
 		return $updated;
 	}
 
@@ -228,6 +238,16 @@ class Crimp_Admin {
 								<?php $this->crimp_render_toggle( 'keep_backup', $settings['keep_backup'], 'crimp-keep-backup', __( 'Keep original backup', 'crimp-pdf' ) ); ?>
 							</div>
 						</div>
+						<div class="crimp-setting-card">
+							<div class="crimp-setting-copy">
+								<label class="crimp-setting-title" for="crimp-min-size-kb"><?php echo esc_html__( 'Skip PDFs under', 'crimp-pdf' ); ?></label>
+								<p class="crimp-setting-desc"><?php echo esc_html__( 'Skip small text-only PDFs during bulk runs (0 = off)', 'crimp-pdf' ); ?></p>
+							</div>
+							<div class="crimp-setting-control crimp-number-control">
+								<input type="number" id="crimp-min-size-kb" name="<?php echo esc_attr( CRIMP_PDF_OPTION ); ?>[min_size_kb]" min="0" max="10240" step="50" value="<?php echo esc_attr( (string) $settings['min_size_kb'] ); ?>">
+								<span class="crimp-unit"><?php echo esc_html__( 'KB', 'crimp-pdf' ); ?></span>
+							</div>
+						</div>
 					</div>
 				</form>
 			</div>
@@ -272,13 +292,18 @@ class Crimp_Admin {
 		}
 		$deleted = absint( $_GET['crimp_backups_deleted'] ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$failed  = isset( $_GET['crimp_backups_failed'] ) ? absint( $_GET['crimp_backups_failed'] ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$class   = $failed > 0 ? 'notice notice-warning' : 'notice notice-success';
+		$class   = $failed > 0 ? 'notice notice-warning is-dismissible' : 'notice notice-success is-dismissible';
 		$message = sprintf(
+			/* translators: %d: number of deleted backup files. */
 			_n( '%d backup deleted.', '%d backups deleted.', $deleted, 'crimp-pdf' ),
 			$deleted
 		);
 		if ( $failed > 0 ) {
-			$message .= ' ' . sprintf( _n( '%d file could not be deleted.', '%d files could not be deleted.', $failed, 'crimp-pdf' ), $failed );
+			$message .= ' ' . sprintf(
+				/* translators: %d: number of backup files that failed to delete. */
+				_n( '%d file could not be deleted.', '%d files could not be deleted.', $failed, 'crimp-pdf' ),
+				$failed
+			);
 		}
 		printf( '<div class="%1$s"><p>%2$s</p></div>', esc_attr( $class ), esc_html( $message ) );
 	}
@@ -302,7 +327,7 @@ class Crimp_Admin {
 
 	/** Keep Crimp CSS and scripts off the public site and unrelated admin pages. */
 	public function crimp_enqueue_assets( $hook_suffix ) {
-		$allowed_screens = array( 'upload.php', 'media-new.php', 'post.php', 'post-new.php', 'media_page_crimp' );
+		$allowed_screens = array( 'upload.php', 'media-new.php', 'post.php', 'post-new.php', 'site-editor.php', 'media_page_crimp' );
 		if ( ! in_array( $hook_suffix, $allowed_screens, true ) ) {
 			return;
 		}
@@ -325,6 +350,7 @@ class Crimp_Admin {
 				'autoCompress'  => $settings['auto_compress'],
 				'stripMeta'     => $settings['strip_meta'],
 				'keepBackup'    => $settings['keep_backup'],
+				'minSizeKb'     => $settings['min_size_kb'],
 			),
 		);
 
@@ -339,11 +365,15 @@ class Crimp_Admin {
 		if ( in_array( $hook_suffix, array( 'upload.php', 'post.php', 'post-new.php' ), true ) ) {
 			wp_enqueue_script( 'crimp-bulk', CRIMP_PDF_URL . 'assets/crimp-bulk.js', array(), $bulk_ver, true );
 			wp_localize_script( 'crimp-bulk', 'crimpPdfConfig', $config );
-			wp_enqueue_script( 'crimp-upload', CRIMP_PDF_URL . 'assets/crimp-upload.js', array( 'wp-media-utils', 'wp-plupload' ), $upload_ver, true );
+			if ( $settings['auto_compress'] ) {
+				wp_enqueue_script( 'crimp-upload', CRIMP_PDF_URL . 'assets/crimp-upload.js', array(), $upload_ver, true );
+			}
 			return;
 		}
 
-		wp_enqueue_script( 'crimp-upload', CRIMP_PDF_URL . 'assets/crimp-upload.js', array( 'wp-media-utils', 'wp-plupload' ), $upload_ver, true );
-		wp_localize_script( 'crimp-upload', 'crimpPdfConfig', $config );
+		if ( $settings['auto_compress'] ) {
+			wp_enqueue_script( 'crimp-upload', CRIMP_PDF_URL . 'assets/crimp-upload.js', array(), $upload_ver, true );
+			wp_localize_script( 'crimp-upload', 'crimpPdfConfig', $config );
+		}
 	}
 }

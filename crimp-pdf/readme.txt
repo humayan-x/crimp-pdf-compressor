@@ -1,9 +1,10 @@
 === Crimp - PDF Compression ===
+Contributors: humayanx
 Tags: pdf, pdf compression, media library, webassembly, optimize
 Requires at least: 6.8
-Tested up to: 6.8
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.0.2
+Stable tag: 1.0.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -46,7 +47,7 @@ Yes. When "Keep original backup" is enabled (on by default), click **Restore** n
 
 == Source Code & Build Instructions ==
 
-The Rust source is in the `crimp-core/` directory of this project. A public repository URL will be added when the source repository is published. The `crimp_core_bg.wasm` module is the compiled Crimp engine used for local PDF processing in the browser; it does not send PDF data to a server.
+The complete human-readable Rust source code for the WebAssembly engine (`crimp-core/`) is publicly available at [https://github.com/humayan-x/crimp-pdf-compressor](https://github.com/humayan-x/crimp-pdf-compressor). The `crimp_core_bg.wasm` module is the compiled Crimp engine used for local PDF processing in the browser; it does not send PDF data to a server.
 
 Requirements: Rust/Cargo, the `wasm32-unknown-unknown` target, `wasm-bindgen-cli` 0.2.130, and optionally Binaryen's `wasm-opt`.
 
@@ -61,7 +62,7 @@ The same commands are provided by `./crimp-core/build.sh`. Dependency versions a
 
 == Changelog ==
 
-= 1.0.2 =
+= 1.0.0 =
 * Improved real-world PDF image compression (`/ICCBased`, `/SMask`, `FlateDecode` PNG predictors, and optional `/Type /XObject`).
 * Fixed Plupload and Block Editor upload interception and added upload-time `_crimp_stats` tracking.
 * Added one-click **Restore** from `.orig.pdf` backups and Media Library savings display.

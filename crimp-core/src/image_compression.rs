@@ -27,12 +27,13 @@ pub(super) fn compress_image(
     pdf_width: u32,
     pdf_height: u32,
     pdf_color_space: &'static [u8],
+    preserve_color_space: bool,
     format: ImageFormat,
     max_px: u32,
     quality: u8,
     max_decoded_bytes: usize,
 ) -> Option<EncodedImage> {
-    let (pixels, width, height, color_type, output_color_space) = match format {
+    let (mut pixels, width, height, mut color_type, mut output_color_space) = match format {
         ImageFormat::Jpeg => decode_jpeg(
             source,
             pdf_width,
@@ -49,6 +50,14 @@ pub(super) fn compress_image(
             max_decoded_bytes,
         )?,
     };
+
+    if !preserve_color_space && color_type == ColorType::Rgb {
+        if let Some(gray) = try_rgb_to_grayscale(&pixels) {
+            pixels = gray;
+            color_type = ColorType::Luma;
+            output_color_space = b"DeviceGray".as_slice();
+        }
+    }
 
     let (pixels, width, height) = resize_if_needed(pixels, width, height, color_type, max_px)?;
     let width = u16::try_from(width).ok()?;
@@ -89,7 +98,12 @@ fn decode_jpeg(
     let info = decoder.info()?;
     let width = u32::from(info.width);
     let height = u32::from(info.height);
-    if width != pdf_width || height != pdf_height || !matches!(info.components, 1 | 3) {
+    let valid_components = if pdf_color_space == b"DeviceCMYK" {
+        info.components == 4
+    } else {
+        matches!(info.components, 1 | 3)
+    };
+    if width != pdf_width || height != pdf_height || !valid_components {
         return None;
     }
     let output_space = decoder.output_colorspace()?;
@@ -118,30 +132,66 @@ fn decode_flate(
     png_predictor: bool,
     max_decoded_bytes: usize,
 ) -> Option<(Vec<u8>, u32, u32, ColorType, &'static [u8])> {
-    let (color_type, color_name, channels) = match color_space {
-        b"DeviceGray" => (ColorType::Luma, b"DeviceGray".as_slice(), 1usize),
-        b"DeviceRGB" => (ColorType::Rgb, b"DeviceRGB".as_slice(), 3usize),
+    let (color_type, color_name, channels, is_cmyk) = match color_space {
+        b"DeviceGray" => (ColorType::Luma, b"DeviceGray".as_slice(), 1usize, false),
+        b"DeviceRGB" => (ColorType::Rgb, b"DeviceRGB".as_slice(), 3usize, false),
+        b"DeviceCMYK" => (ColorType::Rgb, b"DeviceRGB".as_slice(), 4usize, true),
         _ => return None,
     };
     let expected_size = pixel_bytes(width, height, channels)?;
     if expected_size > max_decoded_bytes {
         return None;
     }
-    if !png_predictor {
-        let pixels = decompress_to_vec_zlib_with_limit(source, expected_size).ok()?;
-        return (pixels.len() == expected_size)
-            .then_some((pixels, width, height, color_type, color_name));
-    }
-
-    let row_bytes = usize::try_from(width).ok()?.checked_mul(channels)?;
-    let encoded_row_bytes = row_bytes.checked_add(1)?;
-    let expected_filtered_size = encoded_row_bytes.checked_mul(usize::try_from(height).ok()?)?;
-    if expected_filtered_size > max_decoded_bytes {
+    let pixels = if !png_predictor {
+        decompress_to_vec_zlib_with_limit(source, expected_size).ok()?
+    } else {
+        let row_bytes = usize::try_from(width).ok()?.checked_mul(channels)?;
+        let encoded_row_bytes = row_bytes.checked_add(1)?;
+        let expected_filtered_size = encoded_row_bytes.checked_mul(usize::try_from(height).ok()?)?;
+        if expected_filtered_size > max_decoded_bytes {
+            return None;
+        }
+        let filtered = decompress_to_vec_zlib_with_limit(source, expected_filtered_size).ok()?;
+        unfilter_png_rows(&filtered, row_bytes, channels, usize::try_from(height).ok()?)?
+    };
+    if pixels.len() != expected_size {
         return None;
     }
-    let filtered = decompress_to_vec_zlib_with_limit(source, expected_filtered_size).ok()?;
-    let pixels = unfilter_png_rows(&filtered, row_bytes, channels, usize::try_from(height).ok()?)?;
-    (pixels.len() == expected_size).then_some((pixels, width, height, color_type, color_name))
+    let final_pixels = if is_cmyk {
+        cmyk_to_rgb(&pixels)
+    } else {
+        pixels
+    };
+    Some((final_pixels, width, height, color_type, color_name))
+}
+
+fn try_rgb_to_grayscale(pixels: &[u8]) -> Option<Vec<u8>> {
+    if pixels.is_empty() || pixels.len() % 3 != 0 {
+        return None;
+    }
+    let mut gray = Vec::with_capacity(pixels.len() / 3);
+    for chunk in pixels.chunks_exact(3) {
+        let (r, g, b) = (chunk[0], chunk[1], chunk[2]);
+        if r.abs_diff(g) >= 4 || g.abs_diff(b) >= 4 {
+            return None;
+        }
+        gray.push(((u16::from(r) + u16::from(g) + u16::from(b)) / 3) as u8);
+    }
+    Some(gray)
+}
+
+fn cmyk_to_rgb(cmyk: &[u8]) -> Vec<u8> {
+    let mut rgb = Vec::with_capacity((cmyk.len() / 4) * 3);
+    for chunk in cmyk.chunks_exact(4) {
+        let inv_k = 255 - u16::from(chunk[3]);
+        let r = ((255 - u16::from(chunk[0])) * inv_k + 127) / 255;
+        let g = ((255 - u16::from(chunk[1])) * inv_k + 127) / 255;
+        let b = ((255 - u16::from(chunk[2])) * inv_k + 127) / 255;
+        rgb.push(r as u8);
+        rgb.push(g as u8);
+        rgb.push(b as u8);
+    }
+    rgb
 }
 
 fn unfilter_png_rows(
