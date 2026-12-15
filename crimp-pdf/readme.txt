@@ -53,10 +53,10 @@ The complete human-readable Rust source code for the WebAssembly engine (`crimp-
 
 `crimp_core_bg.wasm` is the compiled Rust-to-WebAssembly PDF compression engine, loaded exclusively inside the browser Web Worker (`assets/crimp-worker.js`). Given raw PDF bytes in memory, it:
 
-1. Inspects the PDF for encryption, digital signatures, or permission flags and skips protected files untouched.
-2. Parses the PDF structure (`lopdf`) and identifies embedded raster images, optionally stripping XMP metadata, piece info, and page thumbnails while leaving text, fonts, vectors, links, and bookmarks intact.
-3. Decodes, downsamples, and recompresses oversized embedded images (`zune-jpeg`, `fast_image_resize`, `jpeg-encoder`, `miniz_oxide`) using the selected preset (`Light`, `Balanced`, or `Strong`).
-4. Re-serializes the optimized PDF bytes in memory and returns them to the browser only if the output is smaller than the input.
+1. Inspects the PDF for encryption or digital signatures and skips protected files untouched.
+2. Parses the PDF structure (`lopdf`), deduplicates identical image XObjects, and optionally strips `Metadata`, `PieceInfo`, and page `Thumb` entries while leaving text, fonts, vectors, links, and bookmarks intact.
+3. Decodes, downsamples, and recompresses oversized embedded images (`zune-jpeg`, `fast_image_resize`, `jpeg-encoder`, `miniz_oxide`) using the selected preset (`Light`, `Balanced`, or `Strong`), losslessly re-deflates eligible `FlateDecode` streams, and prunes unreferenced objects.
+4. Re-serializes and validates the PDF bytes in memory and returns them to the browser only if the output saves more than 5% of the original size.
 
 It runs completely sandboxed in browser memory and makes zero network requests, zero external API calls, and zero telemetry transmissions.
 
