@@ -374,7 +374,7 @@ class Crimp_Media_Admin {
 			}
 			?>
 		</div>
-		<p class="crimp-portfolio-attribution"><?php echo esc_html__( 'Built by', 'crimp-pdf' ); ?> <a href="https://humayanx.exammint.in/" rel="noopener noreferrer">Humayan Al Rosid</a>.</p>
+		<p class="crimp-portfolio-attribution"><?php echo esc_html__( 'Build by', 'crimp-pdf' ); ?> <a href="https://humayanx.exammint.in/" rel="noopener noreferrer">humayanx</a>.</p>
 		<?php
 	}
 

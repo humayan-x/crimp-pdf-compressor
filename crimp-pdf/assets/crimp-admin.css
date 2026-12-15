@@ -95,6 +95,33 @@
 	font-size: 13px;
 }
 
+.crimp-header-actions {
+	flex-shrink: 0;
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.crimp-contact-btn {
+	display: inline-flex;
+	align-items: center;
+	padding: 4px 10px;
+	border: 1px solid #dcdcde;
+	border-radius: 6px;
+	background: #fff;
+	color: #2271b1;
+	font-size: 12px;
+	font-weight: 500;
+	line-height: 1.4;
+	text-decoration: none;
+}
+
+.crimp-contact-btn:hover,
+.crimp-contact-btn:focus-visible {
+	border-color: #2271b1;
+	color: #135e96;
+}
+
 .crimp-version-badge {
 	flex-shrink: 0;
 	display: inline-flex;

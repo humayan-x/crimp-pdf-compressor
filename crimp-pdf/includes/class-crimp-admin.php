@@ -186,7 +186,10 @@ class Crimp_Admin {
 					<h1><?php echo esc_html__( 'Crimp PDF Compression', 'crimp-pdf' ); ?></h1>
 					<p class="crimp-header-subtitle"><?php echo esc_html__( 'Everything runs locally in your browser with WebAssembly, with zero external uploads.', 'crimp-pdf' ); ?></p>
 				</div>
-				<span class="crimp-version-badge"><?php echo esc_html( 'v' . CRIMP_PDF_VERSION ); ?></span>
+				<div class="crimp-header-actions">
+					<a href="mailto:humayanx@exammint.in" class="crimp-contact-btn"><?php echo esc_html__( 'Contact', 'crimp-pdf' ); ?></a>
+					<span class="crimp-version-badge"><?php echo esc_html( 'v' . CRIMP_PDF_VERSION ); ?></span>
+				</div>
 			</div>
 			<?php settings_errors( CRIMP_PDF_OPTION ); ?>
 			<?php $this->crimp_render_backup_notice(); ?>
