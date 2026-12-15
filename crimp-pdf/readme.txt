@@ -47,7 +47,20 @@ Yes. When "Keep original backup" is enabled (on by default), click **Restore** n
 
 == Source Code & Build Instructions ==
 
-The complete human-readable Rust source code for the WebAssembly engine (`crimp-core/`) is publicly available at [https://github.com/humayan-x/crimp-pdf-compressor](https://github.com/humayan-x/crimp-pdf-compressor). The `crimp_core_bg.wasm` module is the compiled Crimp engine used for local PDF processing in the browser; it does not send PDF data to a server.
+The complete human-readable Rust source code for the WebAssembly engine (`crimp-core/`) is publicly available at [https://github.com/humayan-x/crimp-pdf-compressor](https://github.com/humayan-x/crimp-pdf-compressor).
+
+= What `wasm/crimp_core_bg.wasm` Does =
+
+`crimp_core_bg.wasm` is the compiled Rust-to-WebAssembly PDF compression engine, loaded exclusively inside the browser Web Worker (`assets/crimp-worker.js`). Given raw PDF bytes in memory, it:
+
+1. Inspects the PDF for encryption, digital signatures, or permission flags and skips protected files untouched.
+2. Parses the PDF structure (`lopdf`) and identifies embedded raster images, optionally stripping XMP metadata, piece info, and page thumbnails while leaving text, fonts, vectors, links, and bookmarks intact.
+3. Decodes, downsamples, and recompresses oversized embedded images (`zune-jpeg`, `fast_image_resize`, `jpeg-encoder`, `miniz_oxide`) using the selected preset (`Light`, `Balanced`, or `Strong`).
+4. Re-serializes the optimized PDF bytes in memory and returns them to the browser only if the output is smaller than the input.
+
+It runs completely sandboxed in browser memory and makes zero network requests, zero external API calls, and zero telemetry transmissions.
+
+= Build Instructions =
 
 Requirements: Rust/Cargo, the `wasm32-unknown-unknown` target, `wasm-bindgen-cli` 0.2.130, and optionally Binaryen's `wasm-opt`.
 
