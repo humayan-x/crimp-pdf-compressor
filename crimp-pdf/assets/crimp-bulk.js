@@ -30,7 +30,6 @@
 		totalSaved: document.getElementById('crimp-total-saved'),
 		selectAll: document.getElementById('crimp-select-all'),
 	};
-	const activePreviewUrls = new Set();
 
 	function formatBytes(bytes) {
 		if (bytes < 1024) return `${bytes} B`;
@@ -467,8 +466,6 @@
 				if (result.backupCreated && row) {
 					const singleBtn = row.querySelector('.crimp-item-actions .crimp-single-compress');
 					if (singleBtn) singleBtn.remove();
-					const previewBtn = row.querySelector('.crimp-item-actions .crimp-preview-btn');
-					if (previewBtn) previewBtn.remove();
 				}
 			}
 			done += 1;
@@ -540,63 +537,6 @@
 	});
 
 	document.addEventListener('click', async (event) => {
-		const button = event.target.closest('.crimp-preview-btn');
-		if (!button) return;
-		event.preventDefault();
-		if (running || busySingle) return;
-		const item = {
-			id: Number(button.dataset.crimpId),
-			name: button.dataset.crimpName,
-			url: button.dataset.crimpUrl,
-		};
-		if (!item.id || !item.url) return;
-
-		busySingle = true;
-		button.disabled = true;
-		button.textContent = 'Previewing…';
-		setItemStatus(item, 'Compressing preview…');
-		try {
-			const response = await fetch(item.url, { credentials: 'same-origin' });
-			if (!response.ok) {
-				throw new Error(`Could not fetch PDF (HTTP ${response.status}).`);
-			}
-			const file = new File([await response.blob()], item.name || 'preview.pdf', { type: 'application/pdf' });
-			const result = await compress(file);
-			if (result.status !== 'compressed' || !(result.output instanceof ArrayBuffer) || result.outputBytes < 1) {
-				setItemStatus(item, fallbackStatus(result, file.size));
-				return;
-			}
-			if (result.outputBytes >= file.size * (1 - MIN_SAVING)) {
-				setItemStatus(item, candidateSavingsStatus(file.size, result.outputBytes));
-				return;
-			}
-			const saved = file.size - result.outputBytes;
-			const pct = Math.round((saved / file.size) * 100);
-			const blob = new Blob([result.output], { type: 'application/pdf' });
-			const blobUrl = URL.createObjectURL(blob);
-			activePreviewUrls.add(blobUrl);
-			window.setTimeout(() => {
-				URL.revokeObjectURL(blobUrl);
-				activePreviewUrls.delete(blobUrl);
-			}, 60_000);
-			window.open(blobUrl, '_blank', 'noopener');
-			setItemStatus(
-				item,
-				`Preview: ${formatBytes(file.size)} → ${formatBytes(result.outputBytes)} (${pct}% saved)`
-			);
-		} catch (error) {
-			const message = error instanceof Error ? error.message : 'Preview failed.';
-			setItemStatus(item, message);
-		} finally {
-			terminateWorker();
-			button.disabled = false;
-			button.textContent = 'Preview';
-			busySingle = false;
-			setMessage('Ready');
-		}
-	});
-
-	document.addEventListener('click', async (event) => {
 		const button = event.target.closest('.crimp-single-compress');
 		if (!button) return;
 		event.preventDefault();
@@ -644,8 +584,6 @@
 			const checkbox = row && row.querySelector('.crimp-item-select');
 			if (checkbox) checkbox.checked = false;
 			if (result.backupCreated) {
-				const previewBtn = row && row.querySelector('.crimp-item-actions .crimp-preview-btn');
-				if (previewBtn) previewBtn.remove();
 				button.remove();
 			} else {
 				button.disabled = false;
@@ -713,17 +651,6 @@
 				const itemObj = items.find((entry) => entry.id === id);
 				const actionsCell = bulkRow.querySelector('.crimp-item-actions');
 				if (actionsCell && itemObj && itemObj.url) {
-					if (!actionsCell.querySelector('.crimp-preview-btn')) {
-						const previewBtn = document.createElement('button');
-						previewBtn.type = 'button';
-						previewBtn.className = 'button button-small crimp-preview-btn';
-						previewBtn.dataset.crimpId = String(id);
-						previewBtn.dataset.crimpName = itemObj.name || '';
-						previewBtn.dataset.crimpUrl = itemObj.url;
-						previewBtn.textContent = 'Preview';
-						actionsCell.appendChild(previewBtn);
-						actionsCell.appendChild(document.createTextNode(' '));
-					}
 					if (!actionsCell.querySelector('.crimp-single-compress')) {
 						const compressBtn = document.createElement('button');
 						compressBtn.type = 'button';
@@ -798,7 +725,5 @@
 
 	window.addEventListener('pagehide', () => {
 		terminateWorker();
-		activePreviewUrls.forEach((url) => URL.revokeObjectURL(url));
-		activePreviewUrls.clear();
 	});
 })();

@@ -323,7 +323,6 @@ class Crimp_Media_Admin {
 								<td class="crimp-item-savings" data-label="<?php echo esc_attr__( 'Savings', 'crimp-pdf' ); ?>"><?php echo esc_html( $item['savings'] ); ?></td>
 								<td class="crimp-item-actions" data-label="<?php echo esc_attr__( 'Actions', 'crimp-pdf' ); ?>">
 									<?php if ( '' !== $item['url'] && ! $item['hasBackup'] ) : ?>
-										<button type="button" class="button button-small crimp-preview-btn" data-crimp-id="<?php echo esc_attr( $item['id'] ); ?>" data-crimp-name="<?php echo esc_attr( $item['name'] ); ?>" data-crimp-url="<?php echo esc_url( $item['url'] ); ?>"><?php echo esc_html__( 'Preview', 'crimp-pdf' ); ?></button>
 										<button type="button" class="button button-small crimp-single-compress" data-crimp-id="<?php echo esc_attr( $item['id'] ); ?>" data-crimp-name="<?php echo esc_attr( $item['name'] ); ?>" data-crimp-url="<?php echo esc_url( $item['url'] ); ?>"><?php echo esc_html__( 'Compress', 'crimp-pdf' ); ?></button>
 									<?php endif; ?>
 									<?php if ( $item['hasBackup'] ) : ?>
