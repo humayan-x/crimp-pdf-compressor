@@ -203,8 +203,7 @@
 
 		const minBytes = (Number(settings.minSizeKb) || 0) * 1024;
 		if (minBytes > 0 && typeof file.size === 'number' && file.size < minBytes) {
-			showToast(`Crimp: Skipped ${file.name} (under ${settings.minSizeKb} KB).`, TOAST_AUTO_HIDE_MS);
-			return Promise.resolve({ file, compressed: false });
+			return Promise.resolve({ file, compressed: false, skippedReason: 'min_size' });
 		}
 
 		showToast(`Crimp: Compressing ${file.name}…`, 0);
@@ -251,7 +250,11 @@
 				if (message.type !== 'result' || !message.result) return;
 
 				const result = message.result;
-				if (result.status === 'skipped_protected' || result.status !== 'compressed') {
+				if (result.status === 'skipped_protected') {
+					finish({ file, compressed: false, skippedReason: 'protected' });
+					return;
+				}
+				if (result.status !== 'compressed') {
 					finish({ file, compressed: false });
 					return;
 				}
@@ -316,6 +319,8 @@
 		let totalOriginal = 0;
 		let totalCompressed = 0;
 		let compressedCount = 0;
+		let protectedCount = 0;
+		let minSizeCount = 0;
 
 		for (const file of files) {
 			if (!isPdf(file)) {
@@ -329,6 +334,10 @@
 					compressedCount += 1;
 					totalOriginal += outcome.originalBytes;
 					totalCompressed += outcome.compressedBytes;
+				} else if (outcome.skippedReason === 'protected') {
+					protectedCount += 1;
+				} else if (outcome.skippedReason === 'min_size') {
+					minSizeCount += 1;
 				}
 			} catch (err) {
 				output.push(file);
@@ -341,6 +350,10 @@
 				`Crimp: Saved ${pct}% (${formatBytes(totalOriginal)} → ${formatBytes(totalCompressed)})`,
 				TOAST_AUTO_HIDE_MS
 			);
+		} else if (protectedCount > 0) {
+			showToast('Crimp: Protected PDF, ignored.', TOAST_AUTO_HIDE_MS);
+		} else if (minSizeCount > 0) {
+			showToast(`Crimp: Skipped (under ${settings.minSizeKb} KB).`, TOAST_AUTO_HIDE_MS);
 		} else {
 			hideToast();
 		}

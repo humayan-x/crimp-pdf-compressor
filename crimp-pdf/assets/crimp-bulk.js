@@ -170,7 +170,7 @@
 	}
 
 	function fallbackStatus(result, inputBytes) {
-		if (result.status === 'skipped_protected') return 'Protected PDF: unchanged';
+		if (result.status === 'skipped_protected') return 'Protected PDF, ignored';
 		if (result.status === 'already_optimal' && result.detail === 'no_supported_changes') {
 			return 'No supported streams could be reduced; original unchanged';
 		}

@@ -23,7 +23,7 @@ Compression happens in a browser Web Worker. Your PDFs are never sent to an exte
 * **Auto-Compress on Upload**: Compresses new PDFs before upload in both the Classic Media Library and the Block Editor. Skips PDFs under your set KB limit and saves compression stats right away.
 * **Bulk and Single-File Tools**: **Media -> Crimp PDF** lists unoptimized PDFs at or above your set KB limit. You can also compress single files from **Media -> Library** or the attachment modal.
 * **Safe Backup and Restore**: Saves a `.orig.pdf` backup file by default. Click **Restore** anytime in **Media -> Library** or the attachment modal to bring back the original PDF.
-* **Protects Signed and Encrypted PDFs**: Checks each PDF first. Encrypted or digitally signed files are skipped untouched.
+* **Protects Signed and Encrypted PDFs**: Checks each PDF first. Encrypted or digitally signed files are ignored untouched and show a "Protected PDF, ignored" notice.
 * **Keeps Text and Vectors Sharp**: Never turns pages into flat images. Text, fonts, vector graphics, links, and bookmarks stay intact.
 * **Three Compression Presets**: Pick Light (2200px / Q82), Balanced (1600px / Q72), or Strong (1200px / Q60). You can also strip metadata and page thumbnails.
 
@@ -42,7 +42,7 @@ No. All PDF parsing, image resizing, and stream compression happen in your brows
 No. Compression runs in a browser Web Worker, so it works on standard WordPress hosting.
 
 = What happens to encrypted or digitally signed PDFs? =
-Crimp checks each PDF before changing it. Encrypted or signed PDFs are skipped untouched.
+Crimp checks each PDF before changing it. Encrypted or signed PDFs are ignored untouched and show a "Protected PDF, ignored" notice.
 
 = Can I restore an original PDF after compressing it? =
 Yes. Keep "Keep original backup" turned on (it is on by default). Then click **Restore** next to any compressed PDF in **Media -> Library** or the attachment details modal.

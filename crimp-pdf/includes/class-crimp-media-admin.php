@@ -197,7 +197,7 @@ class Crimp_Media_Admin {
 		$status_note = '';
 		if ( $marked_optimal ) {
 			$detail      = isset( $stats['detail'] ) && is_string( $stats['detail'] ) ? $stats['detail'] : '';
-			$status_note = ' ' . ( 'skipped_protected' === $detail ? __( 'Protected: unchanged', 'crimp-pdf' ) : __( 'Already optimal', 'crimp-pdf' ) );
+			$status_note = ' ' . ( 'skipped_protected' === $detail ? __( 'Protected PDF, ignored', 'crimp-pdf' ) : __( 'Already optimal', 'crimp-pdf' ) );
 		} else {
 			$min_kb    = self::crimp_get_min_size_kb();
 			$min_bytes = $min_kb * 1024;
@@ -466,7 +466,7 @@ class Crimp_Media_Admin {
 			$savings = sprintf( '%1$s (%2$d%%)', size_format( $saved ), $ratio );
 		} elseif ( $marked_optimal ) {
 			$detail = isset( $stats['detail'] ) && is_string( $stats['detail'] ) ? $stats['detail'] : '';
-			$status = 'skipped_protected' === $detail ? __( 'Protected: unchanged', 'crimp-pdf' ) : __( 'Already optimal', 'crimp-pdf' );
+			$status = 'skipped_protected' === $detail ? __( 'Protected PDF, ignored', 'crimp-pdf' ) : __( 'Already optimal', 'crimp-pdf' );
 		}
 		if ( $has_backup ) {
 			$status = $optimized ? __( 'Optimized · backup kept', 'crimp-pdf' ) : __( 'Backup kept', 'crimp-pdf' );
