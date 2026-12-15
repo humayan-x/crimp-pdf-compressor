@@ -201,7 +201,7 @@
 			return Promise.resolve({ file, compressed: false });
 		}
 
-		showToast(`Crimp: Compressing ${file.name} locally…`, 0);
+		showToast(`Crimp: Compressing ${file.name}…`, 0);
 
 		return new Promise((resolve) => {
 			let worker;

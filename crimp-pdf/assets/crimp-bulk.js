@@ -134,7 +134,7 @@
 				if (!message || message.id !== requestId) return;
 				if (message.type === 'progress') {
 					resetTimer();
-					setMessage(`Compressing ${file.name} locally…`);
+					setMessage(`Compressing ${file.name}…`);
 				} else if (message.type === 'error') {
 					finish(new Error(message.error && message.error.message ? message.error.message : 'Compression failed.'));
 				} else if (message.type === 'result' && message.result) {
@@ -255,7 +255,7 @@
 		}
 
 		currentPhase = 'compress';
-		setItemStatus(item, 'Compressing locally…');
+		setItemStatus(item, 'Compressing…');
 		let result;
 		try {
 			result = await compress(file);
