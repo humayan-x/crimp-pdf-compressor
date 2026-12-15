@@ -592,6 +592,7 @@
 			button.disabled = false;
 			button.textContent = 'Preview';
 			busySingle = false;
+			setMessage('Ready');
 		}
 	});
 
@@ -667,6 +668,7 @@
 				: result.status === 'unchanged' ? 'No savings' : 'Retry compression';
 		}
 		busySingle = false;
+		setMessage('Ready');
 	});
 
 	document.addEventListener('click', async (event) => {
