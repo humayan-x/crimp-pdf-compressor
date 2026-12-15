@@ -560,18 +560,18 @@
 			if (!response.ok) {
 				throw new Error(`Could not fetch PDF (HTTP ${response.status}).`);
 			}
-			const originalBytes = await response.arrayBuffer();
-			const result = await compress(originalBytes);
+			const file = new File([await response.blob()], item.name || 'preview.pdf', { type: 'application/pdf' });
+			const result = await compress(file);
 			if (result.status !== 'compressed' || !(result.output instanceof ArrayBuffer) || result.outputBytes < 1) {
-				setItemStatus(item, fallbackStatus(result, originalBytes.byteLength));
+				setItemStatus(item, fallbackStatus(result, file.size));
 				return;
 			}
-			if (result.outputBytes >= originalBytes.byteLength * (1 - MIN_SAVING)) {
-				setItemStatus(item, candidateSavingsStatus(originalBytes.byteLength, result.outputBytes));
+			if (result.outputBytes >= file.size * (1 - MIN_SAVING)) {
+				setItemStatus(item, candidateSavingsStatus(file.size, result.outputBytes));
 				return;
 			}
-			const saved = originalBytes.byteLength - result.outputBytes;
-			const pct = Math.round((saved / originalBytes.byteLength) * 100);
+			const saved = file.size - result.outputBytes;
+			const pct = Math.round((saved / file.size) * 100);
 			const blob = new Blob([result.output], { type: 'application/pdf' });
 			const blobUrl = URL.createObjectURL(blob);
 			activePreviewUrls.add(blobUrl);
@@ -582,7 +582,7 @@
 			window.open(blobUrl, '_blank', 'noopener');
 			setItemStatus(
 				item,
-				`Preview: ${formatBytes(originalBytes.byteLength)} → ${formatBytes(result.outputBytes)} (${pct}% saved)`
+				`Preview: ${formatBytes(file.size)} → ${formatBytes(result.outputBytes)} (${pct}% saved)`
 			);
 		} catch (error) {
 			const message = error instanceof Error ? error.message : 'Preview failed.';
