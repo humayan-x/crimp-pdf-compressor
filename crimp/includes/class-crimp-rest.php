@@ -87,7 +87,7 @@ class Crimp_REST {
 		if ( ! is_string( $nonce ) || ! wp_verify_nonce( $nonce, 'wp_rest' ) ) {
 			return new WP_Error(
 				'crimp_rest_nonce_invalid',
-				__( 'A valid WordPress REST nonce is required.', 'crimp-pdf' ),
+				__( 'A valid WordPress REST nonce is required.', 'crimp' ),
 				array( 'status' => 403 )
 			);
 		}
@@ -96,7 +96,7 @@ class Crimp_REST {
 		if ( ! current_user_can( 'upload_files' ) || ! current_user_can( 'edit_post', $attachment_id ) ) {
 			return new WP_Error(
 				'crimp_rest_forbidden',
-				__( 'You are not allowed to replace this media file.', 'crimp-pdf' ),
+				__( 'You are not allowed to replace this media file.', 'crimp' ),
 				array( 'status' => 403 )
 			);
 		}
@@ -109,10 +109,10 @@ class Crimp_REST {
 		$attachment_id = absint( $request['id'] );
 		$attachment    = get_post( $attachment_id );
 		if ( ! $attachment || 'attachment' !== $attachment->post_type ) {
-			return $this->crimp_error( 'crimp_attachment_not_found', __( 'The requested media file was not found.', 'crimp-pdf' ), 404 );
+			return $this->crimp_error( 'crimp_attachment_not_found', __( 'The requested media file was not found.', 'crimp' ), 404 );
 		}
 		if ( 'application/pdf' !== get_post_mime_type( $attachment_id ) ) {
-			return $this->crimp_error( 'crimp_attachment_not_pdf', __( 'Only PDF attachments can be replaced.', 'crimp-pdf' ), 400 );
+			return $this->crimp_error( 'crimp_attachment_not_pdf', __( 'Only PDF attachments can be replaced.', 'crimp' ), 400 );
 		}
 
 		$filesystem = $this->crimp_get_filesystem();
@@ -129,20 +129,20 @@ class Crimp_REST {
 
 		$original_bytes = filesize( $target_path );
 		if ( false === $original_bytes || $original_bytes < 1 ) {
-			return $this->crimp_error( 'crimp_original_unavailable', __( 'The original PDF could not be read.', 'crimp-pdf' ), 500 );
+			return $this->crimp_error( 'crimp_original_unavailable', __( 'The original PDF could not be read.', 'crimp' ), 500 );
 		}
 
 		$body       = $request->get_body();
 		$new_bytes  = strlen( $body );
 		$preset     = $this->crimp_request_preset( $request );
 		if ( ! in_array( $preset, array( 'light', 'balanced', 'strong' ), true ) ) {
-			return $this->crimp_error( 'crimp_invalid_preset', __( 'A valid compression preset is required.', 'crimp-pdf' ), 400 );
+			return $this->crimp_error( 'crimp_invalid_preset', __( 'A valid compression preset is required.', 'crimp' ), 400 );
 		}
 		if ( $new_bytes < 5 || '%PDF-' !== substr( $body, 0, 5 ) ) {
-			return $this->crimp_error( 'crimp_invalid_pdf_payload', __( 'The submitted data is not a PDF file.', 'crimp-pdf' ), 400 );
+			return $this->crimp_error( 'crimp_invalid_pdf_payload', __( 'The submitted data is not a PDF file.', 'crimp' ), 400 );
 		}
 		if ( ! $this->crimp_is_below_savings_threshold( $new_bytes, $original_bytes ) ) {
-			return $this->crimp_error( 'crimp_not_smaller', __( 'The replacement must save at least 5% of the original file size.', 'crimp-pdf' ), 400 );
+			return $this->crimp_error( 'crimp_not_smaller', __( 'The replacement must save at least 5% of the original file size.', 'crimp' ), 400 );
 		}
 
 		$temp_path = $this->crimp_write_temp_file( $filesystem, $directory, $body, $paths['permissions'] );
@@ -157,7 +157,7 @@ class Crimp_REST {
 		);
 		if ( 'pdf' !== $mime_check['ext'] || 'application/pdf' !== $mime_check['type'] ) {
 			$this->crimp_remove_file( $temp_path );
-			return $this->crimp_error( 'crimp_invalid_pdf_type', __( 'The replacement file did not pass WordPress PDF validation.', 'crimp-pdf' ), 400 );
+			return $this->crimp_error( 'crimp_invalid_pdf_type', __( 'The replacement file did not pass WordPress PDF validation.', 'crimp' ), 400 );
 		}
 
 		$backup_created = false;
@@ -165,7 +165,7 @@ class Crimp_REST {
 			$backup_path = $target_path . '.orig.pdf';
 			if ( file_exists( $backup_path ) || is_link( $backup_path ) ) {
 				$this->crimp_remove_file( $temp_path );
-				return $this->crimp_error( 'crimp_backup_exists', __( 'A backup already exists for this PDF. Remove it before replacing the file again.', 'crimp-pdf' ), 409 );
+				return $this->crimp_error( 'crimp_backup_exists', __( 'A backup already exists for this PDF. Remove it before replacing the file again.', 'crimp' ), 409 );
 			}
 			$backup_created = $this->crimp_create_backup( $filesystem, $target_path, $backup_path, $directory, $paths['permissions'] );
 			if ( is_wp_error( $backup_created ) ) {
@@ -179,7 +179,7 @@ class Crimp_REST {
 			if ( $backup_created ) {
 				$this->crimp_remove_file( $backup_path );
 			}
-			return $this->crimp_error( 'crimp_replace_failed', __( 'The PDF could not be replaced. The original file is unchanged.', 'crimp-pdf' ), 500 );
+			return $this->crimp_error( 'crimp_replace_failed', __( 'The PDF could not be replaced. The original file is unchanged.', 'crimp' ), 500 );
 		}
 
 		$metadata = wp_get_attachment_metadata( $attachment_id );
@@ -215,10 +215,10 @@ class Crimp_REST {
 		$attachment_id = absint( $request['id'] );
 		$attachment    = get_post( $attachment_id );
 		if ( ! $attachment || 'attachment' !== $attachment->post_type ) {
-			return $this->crimp_error( 'crimp_attachment_not_found', __( 'The requested media file was not found.', 'crimp-pdf' ), 404 );
+			return $this->crimp_error( 'crimp_attachment_not_found', __( 'The requested media file was not found.', 'crimp' ), 404 );
 		}
 		if ( 'application/pdf' !== get_post_mime_type( $attachment_id ) ) {
-			return $this->crimp_error( 'crimp_attachment_not_pdf', __( 'Only PDF attachments can be restored.', 'crimp-pdf' ), 400 );
+			return $this->crimp_error( 'crimp_attachment_not_pdf', __( 'Only PDF attachments can be restored.', 'crimp' ), 400 );
 		}
 
 		$filesystem = $this->crimp_get_filesystem();
@@ -234,7 +234,7 @@ class Crimp_REST {
 		$backup_path = $target_path . '.orig.pdf';
 
 		if ( ! file_exists( $backup_path ) || is_link( $backup_path ) || ! is_file( $backup_path ) || ! is_readable( $backup_path ) ) {
-			return $this->crimp_error( 'crimp_backup_not_found', __( 'No backup file was found for this PDF.', 'crimp-pdf' ), 404 );
+			return $this->crimp_error( 'crimp_backup_not_found', __( 'No backup file was found for this PDF.', 'crimp' ), 404 );
 		}
 
 		$mime_check = wp_check_filetype_and_ext(
@@ -243,11 +243,11 @@ class Crimp_REST {
 			array( 'pdf' => 'application/pdf' )
 		);
 		if ( 'pdf' !== $mime_check['ext'] || 'application/pdf' !== $mime_check['type'] ) {
-			return $this->crimp_error( 'crimp_invalid_pdf_type', __( 'The backup file did not pass WordPress PDF validation.', 'crimp-pdf' ), 400 );
+			return $this->crimp_error( 'crimp_invalid_pdf_type', __( 'The backup file did not pass WordPress PDF validation.', 'crimp' ), 400 );
 		}
 
 		if ( ! $filesystem->move( $backup_path, $target_path, true ) ) {
-			return $this->crimp_error( 'crimp_restore_failed', __( 'The original PDF could not be restored.', 'crimp-pdf' ), 500 );
+			return $this->crimp_error( 'crimp_restore_failed', __( 'The original PDF could not be restored.', 'crimp' ), 500 );
 		}
 
 		clearstatcache( true, $target_path );
@@ -277,10 +277,10 @@ class Crimp_REST {
 		$attachment_id = absint( $request['id'] );
 		$attachment    = get_post( $attachment_id );
 		if ( ! $attachment || 'attachment' !== $attachment->post_type ) {
-			return $this->crimp_error( 'crimp_attachment_not_found', __( 'The requested media file was not found.', 'crimp-pdf' ), 404 );
+			return $this->crimp_error( 'crimp_attachment_not_found', __( 'The requested media file was not found.', 'crimp' ), 404 );
 		}
 		if ( 'application/pdf' !== get_post_mime_type( $attachment_id ) ) {
-			return $this->crimp_error( 'crimp_attachment_not_pdf', __( 'Only PDF attachments can be updated.', 'crimp-pdf' ), 400 );
+			return $this->crimp_error( 'crimp_attachment_not_pdf', __( 'Only PDF attachments can be updated.', 'crimp' ), 400 );
 		}
 
 		$existing = get_post_meta( $attachment_id, '_crimp_stats', true );
@@ -333,10 +333,10 @@ class Crimp_REST {
 		$attachment_id = absint( $request['id'] );
 		$attachment    = get_post( $attachment_id );
 		if ( ! $attachment || 'attachment' !== $attachment->post_type ) {
-			return $this->crimp_error( 'crimp_attachment_not_found', __( 'The requested media file was not found.', 'crimp-pdf' ), 404 );
+			return $this->crimp_error( 'crimp_attachment_not_found', __( 'The requested media file was not found.', 'crimp' ), 404 );
 		}
 		if ( 'application/pdf' !== get_post_mime_type( $attachment_id ) ) {
-			return $this->crimp_error( 'crimp_attachment_not_pdf', __( 'Only PDF attachments can be updated.', 'crimp-pdf' ), 400 );
+			return $this->crimp_error( 'crimp_attachment_not_pdf', __( 'Only PDF attachments can be updated.', 'crimp' ), 400 );
 		}
 
 		$original_bytes   = absint( $request->get_param( 'original_bytes' ) );
@@ -345,10 +345,10 @@ class Crimp_REST {
 		$preset           = is_string( $raw_preset ) ? sanitize_key( $raw_preset ) : '';
 
 		if ( ! in_array( $preset, array( 'light', 'balanced', 'strong' ), true ) ) {
-			return $this->crimp_error( 'crimp_invalid_preset', __( 'A valid compression preset is required.', 'crimp-pdf' ), 400 );
+			return $this->crimp_error( 'crimp_invalid_preset', __( 'A valid compression preset is required.', 'crimp' ), 400 );
 		}
 		if ( $compressed_bytes < 1 || $original_bytes <= $compressed_bytes ) {
-			return $this->crimp_error( 'crimp_invalid_stats', __( 'Original size must be greater than compressed size.', 'crimp-pdf' ), 400 );
+			return $this->crimp_error( 'crimp_invalid_stats', __( 'Original size must be greater than compressed size.', 'crimp' ), 400 );
 		}
 
 		$stats = array(
@@ -382,7 +382,7 @@ class Crimp_REST {
 		if ( ! $wp_filesystem instanceof WP_Filesystem_Base ) {
 			return $this->crimp_error(
 				'crimp_filesystem_unavailable',
-				__( 'The WordPress filesystem is unavailable.', 'crimp-pdf' ),
+				__( 'The WordPress filesystem is unavailable.', 'crimp' ),
 				500
 			);
 		}
@@ -393,18 +393,18 @@ class Crimp_REST {
 	private function crimp_resolve_target( $attachment_id, $filesystem ) {
 		$uploads = wp_upload_dir( null, false );
 		if ( ! empty( $uploads['error'] ) || empty( $uploads['basedir'] ) ) {
-			return $this->crimp_error( 'crimp_uploads_unavailable', __( 'The uploads directory is unavailable.', 'crimp-pdf' ), 500 );
+			return $this->crimp_error( 'crimp_uploads_unavailable', __( 'The uploads directory is unavailable.', 'crimp' ), 500 );
 		}
 
 		$base_real   = realpath( $uploads['basedir'] );
 		$stored_path = get_attached_file( $attachment_id );
 		if ( false === $base_real || ! is_string( $stored_path ) || '' === $stored_path || is_link( $stored_path ) ) {
-			return $this->crimp_error( 'crimp_invalid_target', __( 'The media file path is not valid.', 'crimp-pdf' ), 403 );
+			return $this->crimp_error( 'crimp_invalid_target', __( 'The media file path is not valid.', 'crimp' ), 403 );
 		}
 
 		$target_real = realpath( $stored_path );
 		if ( false === $target_real || ! is_file( $target_real ) || ! is_readable( $target_real ) || ! $filesystem->is_writable( $target_real ) ) {
-			return $this->crimp_error( 'crimp_invalid_target', __( 'The media file is not available for replacement.', 'crimp-pdf' ), 403 );
+			return $this->crimp_error( 'crimp_invalid_target', __( 'The media file is not available for replacement.', 'crimp' ), 403 );
 		}
 
 		$base_prefix = trailingslashit( $base_real );
@@ -415,12 +415,12 @@ class Crimp_REST {
 			$prefix_cmp = strtolower( $prefix_cmp );
 		}
 		if ( 0 !== strncmp( $target_cmp, $prefix_cmp, strlen( $prefix_cmp ) ) ) {
-			return $this->crimp_error( 'crimp_invalid_target', __( 'The media file is outside the uploads directory.', 'crimp-pdf' ), 403 );
+			return $this->crimp_error( 'crimp_invalid_target', __( 'The media file is outside the uploads directory.', 'crimp' ), 403 );
 		}
 
 		$directory = realpath( dirname( $target_real ) );
 		if ( false === $directory || $directory !== dirname( $target_real ) || ! $filesystem->is_writable( $directory ) ) {
-			return $this->crimp_error( 'crimp_invalid_target', __( 'The media directory is not available for replacement.', 'crimp-pdf' ), 403 );
+			return $this->crimp_error( 'crimp_invalid_target', __( 'The media directory is not available for replacement.', 'crimp' ), 403 );
 		}
 
 		$permissions = fileperms( $target_real );
@@ -438,14 +438,14 @@ class Crimp_REST {
 			if ( is_string( $temp_path ) ) {
 				$this->crimp_remove_file( $temp_path );
 			}
-			return $this->crimp_error( 'crimp_temp_unavailable', __( 'A temporary file could not be created beside the PDF.', 'crimp-pdf' ), 500 );
+			return $this->crimp_error( 'crimp_temp_unavailable', __( 'A temporary file could not be created beside the PDF.', 'crimp' ), 500 );
 		}
 
 		$written = $filesystem->put_contents( $temp_path, $bytes, $permissions );
 		clearstatcache( true, $temp_path );
 		if ( ! $written || strlen( $bytes ) !== @filesize( $temp_path ) ) {
 			$this->crimp_remove_file( $temp_path );
-			return $this->crimp_error( 'crimp_temp_write_failed', __( 'The replacement file could not be written safely.', 'crimp-pdf' ), 500 );
+			return $this->crimp_error( 'crimp_temp_write_failed', __( 'The replacement file could not be written safely.', 'crimp' ), 500 );
 		}
 
 		return $temp_path;
@@ -458,7 +458,7 @@ class Crimp_REST {
 			if ( is_string( $backup_temp ) ) {
 				$this->crimp_remove_file( $backup_temp );
 			}
-			return $this->crimp_error( 'crimp_backup_failed', __( 'The original PDF backup could not be created.', 'crimp-pdf' ), 500 );
+			return $this->crimp_error( 'crimp_backup_failed', __( 'The original PDF backup could not be created.', 'crimp' ), 500 );
 		}
 
 		$source_size = filesize( $target_path );
@@ -467,7 +467,7 @@ class Crimp_REST {
 		$backup_size = @filesize( $backup_temp );
 		if ( ! $copied || false === $source_size || $source_size !== $backup_size || ! $filesystem->move( $backup_temp, $backup_path, true ) ) {
 			$this->crimp_remove_file( $backup_temp );
-			return $this->crimp_error( 'crimp_backup_failed', __( 'The original PDF backup could not be completed.', 'crimp-pdf' ), 500 );
+			return $this->crimp_error( 'crimp_backup_failed', __( 'The original PDF backup could not be completed.', 'crimp' ), 500 );
 		}
 
 		return true;

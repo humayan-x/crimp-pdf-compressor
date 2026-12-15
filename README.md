@@ -17,8 +17,8 @@ Crimp is a WordPress PDF compressor. Its Rust engine runs inside the admin brows
 ## Repository Layout
 
 - `crimp-core/`: Rust compression engine and its public API.
-- `crimp-pdf/`: WordPress plugin files, JS/CSS assets, and compiled WebAssembly module.
-- `dist/`: Packaged WordPress plugin zip (`dist/crimp-pdf.zip`).
+- `crimp/`: WordPress plugin files, JS/CSS assets, and compiled WebAssembly module.
+- `dist/`: Packaged WordPress plugin zip (`dist/crimp.zip`).
 
 ## Build Prerequisites
 
@@ -36,11 +36,11 @@ Run from the repository root:
 # Run Rust unit tests
 cargo test --manifest-path crimp-core/Cargo.toml
 
-# Build the WebAssembly module and JS glue into crimp-pdf/wasm/
+# Build the WebAssembly module and JS glue into crimp/wasm/
 ./crimp-core/build.sh
 
 # Package the installable WordPress plugin zip
-zip -r dist/crimp-pdf.zip crimp-pdf -x '*/.*'
+zip -r dist/crimp.zip crimp -x '*/.*'
 ```
 
 `Cargo.lock` is committed and `./crimp-core/build.sh` uses `--locked` so builds stay reproducible.
@@ -53,4 +53,4 @@ The release profile uses size optimization (`opt-level = "z"`), LTO, one codegen
 
 ## License
 
-GPL-2.0-or-later. See [LICENSE](LICENSE) and [crimp-pdf/LICENSE](crimp-pdf/LICENSE).
+GPL-2.0-or-later. See [LICENSE](LICENSE) and [crimp/LICENSE](crimp/LICENSE).

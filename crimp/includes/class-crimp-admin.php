@@ -88,34 +88,34 @@ class Crimp_Admin {
 
 		add_settings_section(
 			'crimp_main_settings',
-			__( 'Compression settings', 'crimp-pdf' ),
+			__( 'Compression settings', 'crimp' ),
 			'__return_false',
 			CRIMP_PDF_OPTION
 		);
 		add_settings_field(
 			'crimp_preset',
-			__( 'Compression preset', 'crimp-pdf' ),
+			__( 'Compression preset', 'crimp' ),
 			array( $this, 'crimp_render_preset_field' ),
 			CRIMP_PDF_OPTION,
 			'crimp_main_settings'
 		);
 		add_settings_field(
 			'crimp_auto_compress',
-			__( 'Auto-compress on upload', 'crimp-pdf' ),
+			__( 'Auto-compress on upload', 'crimp' ),
 			array( $this, 'crimp_render_auto_field' ),
 			CRIMP_PDF_OPTION,
 			'crimp_main_settings'
 		);
 		add_settings_field(
 			'crimp_strip_meta',
-			__( 'Strip PDF metadata and thumbnails', 'crimp-pdf' ),
+			__( 'Strip PDF metadata and thumbnails', 'crimp' ),
 			array( $this, 'crimp_render_metadata_field' ),
 			CRIMP_PDF_OPTION,
 			'crimp_main_settings'
 		);
 		add_settings_field(
 			'crimp_keep_backup',
-			__( 'Keep an original backup', 'crimp-pdf' ),
+			__( 'Keep an original backup', 'crimp' ),
 			array( $this, 'crimp_render_backup_field' ),
 			CRIMP_PDF_OPTION,
 			'crimp_main_settings'
@@ -126,7 +126,7 @@ class Crimp_Admin {
 	public function crimp_sanitize_settings( $input ) {
 		$current = self::crimp_get_settings();
 		if ( ! is_array( $input ) ) {
-			add_settings_error( CRIMP_PDF_OPTION, 'crimp_invalid_settings', __( 'Settings were not saved because the submitted values were invalid.', 'crimp-pdf' ) );
+			add_settings_error( CRIMP_PDF_OPTION, 'crimp_invalid_settings', __( 'Settings were not saved because the submitted values were invalid.', 'crimp' ) );
 			return $current;
 		}
 		$input   = wp_unslash( $input );
@@ -137,7 +137,7 @@ class Crimp_Admin {
 			if ( in_array( $preset, array( 'light', 'balanced', 'strong' ), true ) ) {
 				$updated['preset'] = $preset;
 			} else {
-				add_settings_error( CRIMP_PDF_OPTION, 'crimp_invalid_preset', __( 'The selected preset is not available. Your previous preset was kept.', 'crimp-pdf' ) );
+				add_settings_error( CRIMP_PDF_OPTION, 'crimp_invalid_preset', __( 'The selected preset is not available. Your previous preset was kept.', 'crimp' ) );
 			}
 		}
 
@@ -151,7 +151,7 @@ class Crimp_Admin {
 			} elseif ( in_array( $value, array( false, 0, '0', 'off', 'no' ), true ) ) {
 				$updated[ $crimp_key ] = false;
 			} else {
-				add_settings_error( CRIMP_PDF_OPTION, 'crimp_invalid_toggle', __( 'An invalid toggle value was submitted. Your previous setting was kept.', 'crimp-pdf' ) );
+				add_settings_error( CRIMP_PDF_OPTION, 'crimp_invalid_toggle', __( 'An invalid toggle value was submitted. Your previous setting was kept.', 'crimp' ) );
 			}
 		}
 
@@ -165,8 +165,8 @@ class Crimp_Admin {
 	/** Add Crimp beneath Media; Settings API writes are restricted to admins. */
 	public function crimp_register_menu() {
 		$this->crimp_page_hook = add_media_page(
-			__( 'Crimp PDF Compression', 'crimp-pdf' ),
-			__( 'Crimp PDF', 'crimp-pdf' ),
+			__( 'Crimp PDF Compression', 'crimp' ),
+			__( 'Crimp PDF', 'crimp' ),
 			'manage_options',
 			'crimp',
 			array( $this, 'crimp_render_page' )
@@ -176,18 +176,18 @@ class Crimp_Admin {
 	/** Render settings and the existing-PDF compression queue. */
 	public function crimp_render_page() {
 		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_die( esc_html__( 'You are not allowed to manage Crimp settings.', 'crimp-pdf' ) );
+			wp_die( esc_html__( 'You are not allowed to manage Crimp settings.', 'crimp' ) );
 		}
 		$settings = self::crimp_get_settings();
 		?>
 		<div class="wrap crimp-admin">
 			<div class="crimp-header">
 				<div class="crimp-header-title">
-					<h1><?php echo esc_html__( 'Crimp PDF Compression', 'crimp-pdf' ); ?></h1>
-					<p class="crimp-header-subtitle"><?php echo esc_html__( 'Everything runs locally in your browser with WebAssembly, with zero external uploads.', 'crimp-pdf' ); ?></p>
+					<h1><?php echo esc_html__( 'Crimp PDF Compression', 'crimp' ); ?></h1>
+					<p class="crimp-header-subtitle"><?php echo esc_html__( 'Everything runs locally in your browser with WebAssembly, with zero external uploads.', 'crimp' ); ?></p>
 				</div>
 				<div class="crimp-header-actions">
-					<a href="mailto:humayanx@exammint.in" class="crimp-contact-btn"><?php echo esc_html__( 'Contact', 'crimp-pdf' ); ?></a>
+					<a href="mailto:humayanx@exammint.in" class="crimp-contact-btn"><?php echo esc_html__( 'Contact', 'crimp' ); ?></a>
 					<span class="crimp-version-badge"><?php echo esc_html( 'v' . CRIMP_PDF_VERSION ); ?></span>
 				</div>
 			</div>
@@ -197,58 +197,58 @@ class Crimp_Admin {
 				<form action="options.php" method="post" class="crimp-settings-form">
 					<?php settings_fields( 'crimp_settings_group' ); ?>
 					<div class="crimp-card-header crimp-settings-header">
-						<h2><?php echo esc_html__( 'Compression settings', 'crimp-pdf' ); ?></h2>
-						<?php submit_button( __( 'Save settings', 'crimp-pdf' ), 'primary', 'submit', false ); ?>
+						<h2><?php echo esc_html__( 'Compression settings', 'crimp' ); ?></h2>
+						<?php submit_button( __( 'Save settings', 'crimp' ), 'primary', 'submit', false ); ?>
 					</div>
 					<div class="crimp-settings-grid">
 						<div class="crimp-setting-card">
 							<div class="crimp-setting-copy">
-								<label class="crimp-setting-title" for="crimp-preset"><?php echo esc_html__( 'Compression preset', 'crimp-pdf' ); ?></label>
-								<p class="crimp-setting-desc"><?php echo esc_html__( 'Max image size and JPEG quality', 'crimp-pdf' ); ?></p>
+								<label class="crimp-setting-title" for="crimp-preset"><?php echo esc_html__( 'Compression preset', 'crimp' ); ?></label>
+								<p class="crimp-setting-desc"><?php echo esc_html__( 'Max image size and JPEG quality', 'crimp' ); ?></p>
 							</div>
 							<div class="crimp-setting-control">
 								<select id="crimp-preset" name="<?php echo esc_attr( CRIMP_PDF_OPTION ); ?>[preset]">
-									<option value="light" <?php selected( $settings['preset'], 'light' ); ?>><?php echo esc_html__( 'Light (2200px / Q82)', 'crimp-pdf' ); ?></option>
-									<option value="balanced" <?php selected( $settings['preset'], 'balanced' ); ?>><?php echo esc_html__( 'Balanced (1600px / Q72)', 'crimp-pdf' ); ?></option>
-									<option value="strong" <?php selected( $settings['preset'], 'strong' ); ?>><?php echo esc_html__( 'Strong (1200px / Q60)', 'crimp-pdf' ); ?></option>
+									<option value="light" <?php selected( $settings['preset'], 'light' ); ?>><?php echo esc_html__( 'Light (2200px / Q82)', 'crimp' ); ?></option>
+									<option value="balanced" <?php selected( $settings['preset'], 'balanced' ); ?>><?php echo esc_html__( 'Balanced (1600px / Q72)', 'crimp' ); ?></option>
+									<option value="strong" <?php selected( $settings['preset'], 'strong' ); ?>><?php echo esc_html__( 'Strong (1200px / Q60)', 'crimp' ); ?></option>
 								</select>
 							</div>
 						</div>
 						<div class="crimp-setting-card">
 							<div class="crimp-setting-copy">
-								<label class="crimp-setting-title" for="crimp-auto-compress"><?php echo esc_html__( 'Auto-compress on upload', 'crimp-pdf' ); ?></label>
-								<p class="crimp-setting-desc"><?php echo esc_html__( 'Optimize new PDFs before upload', 'crimp-pdf' ); ?></p>
+								<label class="crimp-setting-title" for="crimp-auto-compress"><?php echo esc_html__( 'Auto-compress on upload', 'crimp' ); ?></label>
+								<p class="crimp-setting-desc"><?php echo esc_html__( 'Optimize new PDFs before upload', 'crimp' ); ?></p>
 							</div>
 							<div class="crimp-setting-control">
-								<?php $this->crimp_render_toggle( 'auto_compress', $settings['auto_compress'], 'crimp-auto-compress', __( 'Auto-compress on upload', 'crimp-pdf' ) ); ?>
+								<?php $this->crimp_render_toggle( 'auto_compress', $settings['auto_compress'], 'crimp-auto-compress', __( 'Auto-compress on upload', 'crimp' ) ); ?>
 							</div>
 						</div>
 						<div class="crimp-setting-card">
 							<div class="crimp-setting-copy">
-								<label class="crimp-setting-title" for="crimp-strip-meta"><?php echo esc_html__( 'Strip metadata & thumbnails', 'crimp-pdf' ); ?></label>
-								<p class="crimp-setting-desc"><?php echo esc_html__( 'Remove XMP metadata and page thumbs', 'crimp-pdf' ); ?></p>
+								<label class="crimp-setting-title" for="crimp-strip-meta"><?php echo esc_html__( 'Strip metadata & thumbnails', 'crimp' ); ?></label>
+								<p class="crimp-setting-desc"><?php echo esc_html__( 'Remove XMP metadata and page thumbs', 'crimp' ); ?></p>
 							</div>
 							<div class="crimp-setting-control">
-								<?php $this->crimp_render_toggle( 'strip_meta', $settings['strip_meta'], 'crimp-strip-meta', __( 'Strip metadata and thumbnails', 'crimp-pdf' ) ); ?>
+								<?php $this->crimp_render_toggle( 'strip_meta', $settings['strip_meta'], 'crimp-strip-meta', __( 'Strip metadata and thumbnails', 'crimp' ) ); ?>
 							</div>
 						</div>
 						<div class="crimp-setting-card">
 							<div class="crimp-setting-copy">
-								<label class="crimp-setting-title" for="crimp-keep-backup"><?php echo esc_html__( 'Keep original backup', 'crimp-pdf' ); ?></label>
-								<p class="crimp-setting-desc"><?php echo esc_html__( 'Store original copy beside optimized PDF', 'crimp-pdf' ); ?></p>
+								<label class="crimp-setting-title" for="crimp-keep-backup"><?php echo esc_html__( 'Keep original backup', 'crimp' ); ?></label>
+								<p class="crimp-setting-desc"><?php echo esc_html__( 'Store original copy beside optimized PDF', 'crimp' ); ?></p>
 							</div>
 							<div class="crimp-setting-control">
-								<?php $this->crimp_render_toggle( 'keep_backup', $settings['keep_backup'], 'crimp-keep-backup', __( 'Keep original backup', 'crimp-pdf' ) ); ?>
+								<?php $this->crimp_render_toggle( 'keep_backup', $settings['keep_backup'], 'crimp-keep-backup', __( 'Keep original backup', 'crimp' ) ); ?>
 							</div>
 						</div>
 						<div class="crimp-setting-card">
 							<div class="crimp-setting-copy">
-								<label class="crimp-setting-title" for="crimp-min-size-kb"><?php echo esc_html__( 'Skip PDFs under', 'crimp-pdf' ); ?></label>
-								<p class="crimp-setting-desc"><?php echo esc_html__( 'Ignore PDFs smaller than this size on upload, manual compression, and the Crimp PDF page (0 = off)', 'crimp-pdf' ); ?></p>
+								<label class="crimp-setting-title" for="crimp-min-size-kb"><?php echo esc_html__( 'Skip PDFs under', 'crimp' ); ?></label>
+								<p class="crimp-setting-desc"><?php echo esc_html__( 'Ignore PDFs smaller than this size on upload, manual compression, and the Crimp PDF page (0 = off)', 'crimp' ); ?></p>
 							</div>
 							<div class="crimp-setting-control crimp-number-control">
 								<input type="number" id="crimp-min-size-kb" name="<?php echo esc_attr( CRIMP_PDF_OPTION ); ?>[min_size_kb]" min="0" max="10240" step="50" value="<?php echo esc_attr( (string) $settings['min_size_kb'] ); ?>">
-								<span class="crimp-unit"><?php echo esc_html__( 'KB', 'crimp-pdf' ); ?></span>
+								<span class="crimp-unit"><?php echo esc_html__( 'KB', 'crimp' ); ?></span>
 							</div>
 						</div>
 					</div>
@@ -263,30 +263,30 @@ class Crimp_Admin {
 		$settings = self::crimp_get_settings();
 		?>
 		<select id="crimp-preset" name="<?php echo esc_attr( CRIMP_PDF_OPTION ); ?>[preset]">
-			<option value="light" <?php selected( $settings['preset'], 'light' ); ?>><?php echo esc_html__( 'Light (2200 px / Q82)', 'crimp-pdf' ); ?></option>
-			<option value="balanced" <?php selected( $settings['preset'], 'balanced' ); ?>><?php echo esc_html__( 'Balanced (1600 px / Q72)', 'crimp-pdf' ); ?></option>
-			<option value="strong" <?php selected( $settings['preset'], 'strong' ); ?>><?php echo esc_html__( 'Strong (1200 px / Q60)', 'crimp-pdf' ); ?></option>
+			<option value="light" <?php selected( $settings['preset'], 'light' ); ?>><?php echo esc_html__( 'Light (2200 px / Q82)', 'crimp' ); ?></option>
+			<option value="balanced" <?php selected( $settings['preset'], 'balanced' ); ?>><?php echo esc_html__( 'Balanced (1600 px / Q72)', 'crimp' ); ?></option>
+			<option value="strong" <?php selected( $settings['preset'], 'strong' ); ?>><?php echo esc_html__( 'Strong (1200 px / Q60)', 'crimp' ); ?></option>
 		</select>
-		<p class="description"><?php echo esc_html__( 'Choose how aggressively embedded images are downsampled and recompressed.', 'crimp-pdf' ); ?></p>
+		<p class="description"><?php echo esc_html__( 'Choose how aggressively embedded images are downsampled and recompressed.', 'crimp' ); ?></p>
 		<?php
 	}
 
 	public function crimp_render_auto_field() {
 		$settings = self::crimp_get_settings();
 		$this->crimp_render_toggle( 'auto_compress', $settings['auto_compress'] );
-		?><p class="description"><?php echo esc_html__( 'Automatically optimize new PDFs in your browser before WordPress saves them.', 'crimp-pdf' ); ?></p><?php
+		?><p class="description"><?php echo esc_html__( 'Automatically optimize new PDFs in your browser before WordPress saves them.', 'crimp' ); ?></p><?php
 	}
 
 	public function crimp_render_metadata_field() {
 		$settings = self::crimp_get_settings();
 		$this->crimp_render_toggle( 'strip_meta', $settings['strip_meta'] );
-		?><p class="description"><?php echo esc_html__( 'Remove embedded XMP metadata, piece info, and page thumbnails to reduce file size.', 'crimp-pdf' ); ?></p><?php
+		?><p class="description"><?php echo esc_html__( 'Remove embedded XMP metadata, piece info, and page thumbnails to reduce file size.', 'crimp' ); ?></p><?php
 	}
 
 	public function crimp_render_backup_field() {
 		$settings = self::crimp_get_settings();
 		$this->crimp_render_toggle( 'keep_backup', $settings['keep_backup'] );
-		?><p class="description"><?php echo esc_html__( 'Save a copy of the original PDF beside the optimized file. Delete backups below to re-optimize.', 'crimp-pdf' ); ?></p><?php
+		?><p class="description"><?php echo esc_html__( 'Save a copy of the original PDF beside the optimized file. Delete backups below to re-optimize.', 'crimp' ); ?></p><?php
 	}
 
 	private function crimp_render_backup_notice() {
@@ -298,13 +298,13 @@ class Crimp_Admin {
 		$class   = $failed > 0 ? 'notice notice-warning is-dismissible' : 'notice notice-success is-dismissible';
 		$message = sprintf(
 			/* translators: %d: number of deleted backup files. */
-			_n( '%d backup deleted.', '%d backups deleted.', $deleted, 'crimp-pdf' ),
+			_n( '%d backup deleted.', '%d backups deleted.', $deleted, 'crimp' ),
 			$deleted
 		);
 		if ( $failed > 0 ) {
 			$message .= ' ' . sprintf(
 				/* translators: %d: number of backup files that failed to delete. */
-				_n( '%d file could not be deleted.', '%d files could not be deleted.', $failed, 'crimp-pdf' ),
+				_n( '%d file could not be deleted.', '%d files could not be deleted.', $failed, 'crimp' ),
 				$failed
 			);
 		}

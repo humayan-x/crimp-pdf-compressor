@@ -1,4 +1,4 @@
-=== Crimp PDF ===
+=== Crimp ===
 Contributors: humayanx
 Tags: pdf, pdf compression, media library, webassembly, optimize
 Requires at least: 6.8
@@ -29,7 +29,7 @@ Compression happens in a browser Web Worker. Your PDFs are never sent to an exte
 
 == Installation ==
 
-1. Upload the `crimp-pdf` folder to `/wp-content/plugins/`, or upload `crimp-pdf.zip` under **Plugins -> Add New -> Upload Plugin**.
+1. Upload the `crimp` folder to `/wp-content/plugins/`, or upload `crimp.zip` under **Plugins -> Add New -> Upload Plugin**.
 2. Activate Crimp from the **Plugins** screen.
 3. Open **Media -> Crimp PDF** to pick a preset and manage your PDFs.
 
@@ -70,8 +70,8 @@ From the repository root, run:
 
 1. `cargo check --locked --manifest-path crimp-core/Cargo.toml`
 2. `cargo build --locked --manifest-path crimp-core/Cargo.toml --target wasm32-unknown-unknown --release`
-3. `wasm-bindgen crimp-core/target/wasm32-unknown-unknown/release/crimp_core.wasm --target web --out-dir crimp-pdf/wasm --out-name crimp_core`
-4. Optional: `wasm-opt -Oz crimp-pdf/wasm/crimp_core_bg.wasm -o crimp-pdf/wasm/crimp_core_bg.optimized.wasm`, then replace `crimp_core_bg.wasm` with the optimized file.
+3. `wasm-bindgen crimp-core/target/wasm32-unknown-unknown/release/crimp_core.wasm --target web --out-dir crimp/wasm --out-name crimp_core`
+4. Optional: `wasm-opt -Oz crimp/wasm/crimp_core_bg.wasm -o crimp/wasm/crimp_core_bg.optimized.wasm`, then replace `crimp_core_bg.wasm` with the optimized file.
 
 You can also run `./crimp-core/build.sh`. Dependency versions are locked in `crimp-core/Cargo.lock`.
 

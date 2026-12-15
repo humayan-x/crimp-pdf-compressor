@@ -1,6 +1,6 @@
 <?php
 /**
- * Plugin Name: Crimp PDF
+ * Plugin Name: Crimp
  * Plugin URI: https://github.com/humayan-x/crimp-pdf-compressor
  * Description: Compress PDF files in your browser with Rust and WebAssembly. No cloud uploads, no API keys, and no server load.
  * Version: 1.0.0
@@ -10,7 +10,7 @@
  * Requires PHP: 7.4
  * License: GPL-2.0-or-later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
- * Text Domain: crimp-pdf
+ * Text Domain: crimp
  */
 
 if ( ! defined( 'ABSPATH' ) ) {

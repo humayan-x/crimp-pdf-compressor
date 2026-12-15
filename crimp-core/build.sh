@@ -4,7 +4,7 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 MANIFEST="$ROOT/crimp-core/Cargo.toml"
 WASM="$ROOT/crimp-core/target/wasm32-unknown-unknown/release/crimp_core.wasm"
-OUT="$ROOT/crimp-pdf/wasm"
+OUT="$ROOT/crimp/wasm"
 
 command -v cargo >/dev/null 2>&1 || { echo "cargo is required" >&2; exit 1; }
 command -v wasm-bindgen >/dev/null 2>&1 || {
