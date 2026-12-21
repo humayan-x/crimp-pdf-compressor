@@ -172,7 +172,7 @@
 	function fallbackStatus(result, inputBytes) {
 		if (result.status === 'skipped_protected') return 'Protected PDF, ignored';
 		if (result.status === 'already_optimal' && result.detail === 'no_supported_changes') {
-			return 'No supported streams could be reduced; original unchanged';
+			return 'This PDF stores its images in a format Crimp cannot compress yet; original unchanged';
 		}
 		if (result.status === 'already_optimal' && result.detail === 'below_savings_threshold') {
 			return candidateSavingsStatus(inputBytes, result.outputBytes);

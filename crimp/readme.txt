@@ -75,13 +75,20 @@ From the repository root, run:
 
 You can also run `./crimp-core/build.sh`. Dependency versions are locked in `crimp-core/Cargo.lock`.
 
+== Screenshots ==
+
+1. Compression settings and bulk PDF queue on **Media -> Crimp PDF** before optimization.
+2. After compression: 10 MB reduced to 304 KB (97% saved) with one-click **Restore**.
+3. Media Library integration with status filtering, savings display, **Restore**, protected PDF notice, and small-file skipping.
+4. Crimp active on the WordPress Plugins screen (v1.0.0).
+
 == Changelog ==
 
 = 1.0.0 =
-* Improved PDF image compression (`/ICCBased`, `/SMask`, `FlateDecode` PNG predictors, and optional `/Type /XObject`).
-* Fixed Plupload and Block Editor upload interception and added `_crimp_stats` tracking on upload.
-* Added one-click **Restore** from `.orig.pdf` backups and Media Library savings display.
-* Added bulk selection checkboxes, enabled backups by default, and updated the **Media -> Crimp PDF** screen.
+* Initial release on WordPress.org.
+* In-browser PDF compression using Rust and WebAssembly inside a Web Worker.
+* Auto-compress on upload (Classic Media Library and Block Editor), bulk optimization, and single-file controls with `.orig.pdf` backup and one-click restore.
+* Automatic protection checks to skip encrypted or digitally signed PDFs untouched.
 
 == License ==
 
